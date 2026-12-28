@@ -9,6 +9,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - run: python3 mod.py
       - run: chmod +x gradlew && ./gradlew android:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
