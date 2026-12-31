@@ -19,7 +19,7 @@ WATCH = r'''public class TimeWatch {
 	public static int paradox = 0;
 	private static boolean met = false;
 	private static int roomMove = 0, returnPos = 0;
-	private static boolean greetedRoom = false, wake = false;
+	private static boolean greetedRoom = false, wake = false, ratSeen = false;
 	private static int strikes = 0, erasedFloor = 1, deepest = 1, lastPower = -100;
 	private static int[] rooms = new int[31];
 	private static int[] echoes = new int[31];
@@ -43,6 +43,7 @@ WATCH = r'''public class TimeWatch {
 		wound = 1;
 		paradox = 0;
 		met = false;
+		ratSeen = false;
 		strikes = 0;
 		erasedFloor = 1;
 		deepest = 1;
@@ -69,6 +70,7 @@ WATCH = r'''public class TimeWatch {
 		b.put("watch_power", lastPower);
 		b.put("watch_met", met);
 		b.put("watch_return", returnPos);
+		b.put("watch_rat", ratSeen);
 	}
 
 	public static void load(Bundle b) {
@@ -89,6 +91,7 @@ WATCH = r'''public class TimeWatch {
 		lastPower = b.getInt("watch_power");
 		met = b.getBoolean("watch_met");
 		returnPos = b.getInt("watch_return");
+		ratSeen = b.getBoolean("watch_rat");
 	}
 
 	private static int turn() {
@@ -258,6 +261,16 @@ WATCH = r'''public class TimeWatch {
 		history.clear();
 		wake = true;
 		leaveRoom();
+	}
+
+	// the real Rat King on floor 5 knows the face he saw across the chess board
+	public static void ratRemembers(Char c) {
+		if (c != Dungeon.hero || !met || ratSeen) return;
+		ratSeen = true;
+		Game.runOnRenderThread(new Callback() {
+			@Override
+			public void call() { Chat.rat(mode != FORGOTTEN); }
+		});
 	}
 
 	private static void enterRoom() {
@@ -1581,16 +1594,22 @@ PIXEL_SRC = r'''public class PixelSprite extends MobSprite {
 
 	private static int rgba(char c) {
 		switch (c) {
-			case 'K': return 0x1B2A49FF;
-			case 'C': return 0x3FD0E0FF;
-			case 'W': return 0xF4FFFFFF;
-			case 'B': return 0x234A7AFF;
-			case 'G': return 0xE0B84AFF;
-			case 'D': return 0x20202CFF;
-			case 'Y': return 0xF2B93BFF;
-			case 'T': return 0x7A4A24FF;
-			case 'L': return 0xF0D9B5FF;
-			case 'S': return 0x8B5A2BFF;
+			case 'o': return 0x17141CFF;
+			case 'f': return 0x6E6A70FF;
+			case 'F': return 0x45414AFF;
+			case 'c': return 0x4C8E93FF;
+			case 'C': return 0x8CC9C2FF;
+			case 'e': return 0xE9FBF2FF;
+			case 'b': return 0x3C5274FF;
+			case 'B': return 0x283752FF;
+			case 'l': return 0x54709AFF;
+			case 'g': return 0xC09A48FF;
+			case 'G': return 0x8A682CFF;
+			case 'd': return 0x45301FFF;
+			case 'L': return 0xC4AA84FF;
+			case 's': return 0x77533AFF;
+			case 'T': return 0x6A4428FF;
+			case 't': return 0x4A2E1CFF;
 			default: return 0;
 		}
 	}
@@ -1599,19 +1618,31 @@ PIXEL_SRC = r'''public class PixelSprite extends MobSprite {
 
 GUIDE_SPRITE_SRC = r'''public class GuideSprite extends PixelSprite {
 
+	// the same size as the hero
 	private static final String[] ROWS = {
-		"......KKKK......", ".....K....K.....", "....KKKKKKKK....", "...KCCCCCCCCK...", "...KCWWCCWWCK...",
-		"...KCWKCCKWCK...", "...KCCCCCCCCK...", "...KCCCWWCCCK...", "....KKKKKKKK....", ".......KK.......",
-		".....BBGGBB.....", "...BBBBGGBBBB...", "..BBBBBGGBBBBB..", "..BB.BBGGBB.BB..", "..BB.BBGGBB.BB..",
-		"..CC.BBGGBB.CC..", ".....BBGGBB.....", "....BBBGGBBB....", "....BBBGGBBB....", "...GGGGGGGGGG...",
-		".....DD..DD.....", ".....DD..DD.....", "....DDD..DDD...."
+		"....oooo....",
+		"....o..o....",
+		"..oooooooo..",
+		"..offffffo..",
+		"..oCCcccco..",
+		"..oCecceco..",
+		"..oCecceco..",
+		"..occcccco..",
+		"..oFFFFFFo..",
+		"...olggBo...",
+		"..olbggbBo..",
+		".olobggboBo.",
+		".oCobggboco.",
+		"..olbggbBo..",
+		"..oGggggGo..",
+		"...od..do..."
 	};
 
 	public GuideSprite() {
 		super();
 		String[] blink = ROWS.clone();
-		blink[4] = "...KCCCCCCCCK...";
-		blink[5] = "...KCKKCCKKCK...";
+		blink[5] = "..oCccccco..";
+		blink[6] = "..oeecceeo..";
 		pixelArt(ROWS, blink);
 	}
 }
@@ -1620,17 +1651,25 @@ GUIDE_SPRITE_SRC = r'''public class GuideSprite extends PixelSprite {
 CHESS_SPRITE_SRC = r'''public class ChessSprite extends PixelSprite {
 
 	private static final String[] ONE = {
-		"................", "....Y..K...K....", "...YYY.K..KKK...", "....Y.YK...K....",
-		"..TTTTTTTTTTTT..", "..TLSLSLSLSLST..", "..TSLSLSLSLSLT..", "..TTTTTTTTTTTT..",
-		"...TT......TT...", "...TT......TT...", "...TT......TT..."
+		"....g..o...o....",
+		"...ggg.o..ooo...",
+		"....g.go..o.....",
+		".oooooooooooooo.",
+		".oLsLsLsLsLsLso.",
+		".osLsLsLsLsLsLo.",
+		".oTTTTTTTTTTTTo.",
+		".otttttttttttto.",
+		"..oTo......oTo..",
+		"..oTo......oTo..",
+		"..ooo......ooo.."
 	};
 
 	public ChessSprite() {
 		super();
 		String[] two = ONE.clone();
-		two[1] = "....Y......K....";
-		two[2] = "...YYY.K..KKK...";
-		two[3] = "....Y.YKK..K....";
+		two[0] = "....g......o....";
+		two[1] = "...ggg.o..ooo...";
+		two[2] = "....g.goo.o.....";
 		pixelArt(ONE, two);
 	}
 }
@@ -1699,6 +1738,20 @@ CHAT_SRC = r'''public class Chat {
 		return lines.toArray(new String[0][]);
 	}
 
+	public static void rat(boolean sworn) {
+		String[][] lines = sworn ? new String[][]{
+				{RAT, "أنت! أعرف هذا الوجه... المكان الأبيض، ورقعة الشطرنج."},
+				{RAT, "لما التفت كلود إليك حركتُ حصاني مرتين. أفضل يوم لي منذ ثلاثمئة سنة."},
+				{RAT, "والساعة ما زالت معك؟ احرسها، فقد سمعت خطوات الأقزام تحت."},
+				{RAT, "... هل أحضرت الجبن؟"}
+		} : new String[][]{
+				{RAT, "أنت! ... لا تتذكرني، أليس كذلك؟"},
+				{RAT, "رأيتك في مكان أبيض أمام رقعة شطرنج، ثم اخترتَ أن تنسى كل شيء."},
+				{RAT, "لا تقلق، سرك محفوظ. الثمن قطعة جبن واحدة."}
+		};
+		play(lines, 0, null);
+	}
+
 	// one line per window, then the next step
 	public static void play(final String[][] lines, final int index, final Runnable after) {
 		if (index >= lines.length) {
@@ -1762,6 +1815,10 @@ try:
     from PIL import Image
 except ImportError:
     subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--break-system-packages', 'pillow'])
+    # pip may install into the user folder, which this run has not looked in yet
+    import importlib, site
+    sys.path.append(site.getusersitepackages())
+    importlib.invalidate_caches()
     from PIL import Image
 picture = Image.open(tiles).convert('RGBA')
 dots = picture.load()
@@ -1813,5 +1870,13 @@ for name, patches in PATCHES.items():
 
 for name, code in FILES.items():
     (BASE / (name + '.java')).write_text(HEAD + code, encoding='utf-8')
+
+keeper = read('actors/mobs/npcs/RatKing.java')
+found = re.search(r'public\s+boolean\s+interact\s*\(\s*Char\s+(\w+)\s*\)\s*\{', keeper)
+if not found:
+    raise SystemExit('RatKing.interact not found')
+keeper = (keeper[:found.end()] + '\n\t\t' + ROOT + '.TimeWatch.ratRemembers(' + found.group(1) + ');'
+          + keeper[found.end():])
+(BASE / 'actors/mobs/npcs/RatKing.java').write_text(keeper, encoding='utf-8')
 
 print('mod applied with story; typing window:', typed, '; default action:', has_default)
