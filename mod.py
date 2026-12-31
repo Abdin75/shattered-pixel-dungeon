@@ -18,6 +18,8 @@ WATCH = r'''public class TimeWatch {
 	private static int wound = 1;
 	public static int paradox = 0;
 	private static boolean met = false;
+	private static int roomMove = 0, returnPos = 0;
+	private static boolean greetedRoom = false, wake = false;
 	private static int strikes = 0, erasedFloor = 1, deepest = 1, lastPower = -100;
 	private static int[] rooms = new int[31];
 	private static int[] echoes = new int[31];
@@ -66,6 +68,7 @@ WATCH = r'''public class TimeWatch {
 		b.put("watch_deepest", deepest);
 		b.put("watch_power", lastPower);
 		b.put("watch_met", met);
+		b.put("watch_return", returnPos);
 	}
 
 	public static void load(Bundle b) {
@@ -85,6 +88,7 @@ WATCH = r'''public class TimeWatch {
 		deepest = b.getInt("watch_deepest");
 		lastPower = b.getInt("watch_power");
 		met = b.getBoolean("watch_met");
+		returnPos = b.getInt("watch_return");
 	}
 
 	private static int turn() {
@@ -95,7 +99,18 @@ WATCH = r'''public class TimeWatch {
 	// called each time the hero waits for input
 	public static synchronized void record() {
 		Hero hero = Dungeon.hero;
-		if (pending != null || hero == null || !hero.isAlive()) return;
+		if (pending != null || roomMove != 0 || hero == null || !hero.isAlive()) return;
+		if (Dungeon.branch == WhiteRoomLevel.BRANCH) {
+			if (!greetedRoom) {
+				greetedRoom = true;
+				WndTalk.open("...", "فجأة لا جدران مظلمة. مكان أبيض، وفي آخره صوتان يتجادلان. امشِ نحوهما.");
+			}
+			return;
+		}
+		if (wake) {
+			wake = false;
+			WndTalk.open("...", "تفتح عينيك في الممر. يدك فارغة، ولا تتذكر لماذا توقفت.");
+		}
 		if (slot != GamesInProgress.curSlot || seed != Dungeon.seed) {
 			history.clear();
 			slot = GamesInProgress.curSlot;
@@ -164,6 +179,10 @@ WATCH = r'''public class TimeWatch {
 
 	// runs after the old game screen has stopped, so nothing can overwrite the past
 	public static synchronized void applyPending() {
+		if (roomMove != 0) {
+			moveRoom();
+			return;
+		}
 		Snapshot s = pending;
 		if (s == null) return;
 		pending = null;
@@ -198,7 +217,7 @@ WATCH = r'''public class TimeWatch {
 		GLog.p(death ? "You remember dying. The watch remembers it too." : "Tick... you remember what comes next.");
 		if (mode == STORY) {
 			paradox(hero, 2);
-			if (!met) WndWhiteRoom.open();
+			if (!met) enterRoom();
 		}
 		if (uses % 7 == 0) {
 			Dungeon.level.drop(new TitanShard(), hero.pos).sprite.drop();
@@ -228,6 +247,7 @@ WATCH = r'''public class TimeWatch {
 
 	static void swear() {
 		met = true;
+		leaveRoom();
 	}
 
 	static void forget() {
@@ -236,13 +256,65 @@ WATCH = r'''public class TimeWatch {
 		ChronoWatch watch = Dungeon.hero.belongings.getItem(ChronoWatch.class);
 		if (watch != null) watch.detach(Dungeon.hero.belongings.backpack);
 		history.clear();
+		wake = true;
+		leaveRoom();
+	}
+
+	private static void enterRoom() {
+		if (pending != null || roomMove != 0) return;
+		roomMove = 1;
+		greetedRoom = false;
+		reload();
+	}
+
+	private static void leaveRoom() {
+		roomMove = 2;
+		reload();
+	}
+
+	private static void reload() {
+		Game.runOnRenderThread(new Callback() {
+			@Override
+			public void call() {
+				InterlevelScene.mode = InterlevelScene.Mode.CONTINUE;
+				Game.switchScene(InterlevelScene.class);
+			}
+		});
+	}
+
+	// the floor is saved untouched in its own file while you visit a side branch
+	private static void moveRoom() {
+		int move = roomMove;
+		roomMove = 0;
+		try {
+			Dungeon.saveAll();
+			if (move == 1) {
+				returnPos = Dungeon.hero.pos;
+				Dungeon.level = null;
+				Actor.clear();
+				Dungeon.branch = WhiteRoomLevel.BRANCH;
+				Level room = new WhiteRoomLevel();
+				room.create();
+				Dungeon.switchLevel(room, room.entrance());
+			} else {
+				Dungeon.branch = 0;
+				Level floor = Dungeon.loadLevel(GamesInProgress.curSlot);
+				Dungeon.switchLevel(floor, returnPos);
+			}
+		} catch (Exception e) {
+			ShatteredPixelDungeon.reportException(e);
+		}
 	}
 
 	public static void openRewind() {
+		if (Dungeon.branch == WhiteRoomLevel.BRANCH) {
+			GLog.w("Time does not pass here.");
+			return;
+		}
 		if (mode == UNSET) {
 			chooseMode();
 		} else if (mode == STORY && !met) {
-			WndWhiteRoom.open();
+			enterRoom();
 		} else if (mode != ETERNAL && charges <= 0) {
 			GLog.w("The hands are frozen. Pass a boss to wind it again.");
 		} else if (history.size() < 2) {
@@ -296,8 +368,12 @@ __WINDOW__
 	}
 
 	public static void echoRoom(Hero hero) {
+		if (Dungeon.branch == WhiteRoomLevel.BRANCH) {
+			GLog.w("Time does not pass here.");
+			return;
+		}
 		if (mode == STORY && !met) {
-			WndWhiteRoom.open();
+			enterRoom();
 			return;
 		}
 		if (mode == UNSET) {
@@ -383,8 +459,12 @@ __WINDOW__
 	}
 
 	public static void openPowers() {
+		if (Dungeon.branch == WhiteRoomLevel.BRANCH) {
+			GLog.w("Time does not pass here.");
+			return;
+		}
 		if (!met) {
-			WndWhiteRoom.open();
+			enterRoom();
 			return;
 		}
 		if (turn() >= lastPower && turn() - lastPower < 30) {
@@ -1220,144 +1300,7 @@ TALK_SRC = r'''public class WndTalk extends Window {
 }
 '''
 
-ROOM_SRC = r'''public class WndWhiteRoom extends Window {
 
-	private static final String[] LINES = {
-		"مرحبًا... يبدو أنك جديد هنا، أليس كذلك؟",
-		"...\nهل أنت أبكم؟ لماذا لا تتكلم؟",
-		".....\nعلى العموم، أنت هنا لأنك استعملت تلك الساعة التي تحملها. أجل، تلك.",
-		"إنها تعرف قوى عملاقة، ومن شدتها يرغب فيها الجميع.",
-		"أنا واحد من مجلس الأبطال الأعلى، ومهمتنا الحفاظ عليها بأي ثمن.",
-		"وأنت من يملكها الآن، وأمامك خياران: تُمحى كل ذكرياتك عن هذا وتعود إلى ما كنت تفعله، "
-				+ "أو تقسم على حمايتها وتنال قواها.",
-		"لكن احذر: ملك الأقزام سيفعل المستحيل ليحصل عليها. سمعت أنه إن ربطها بتلك التميمة التي يملكها "
-				+ "سيتحكم بالزمن كله.",
-		"أعرف... غباء آخر. لكن الأفضل أن نحتاط ونتأكد أن يديه لن تلمسها أبدًا.\nإذن، ما رأيك؟"
-	};
-
-	private final ArrayList<SmartTexture> textures = new ArrayList<>();
-
-	public static void open() {
-		Game.runOnRenderThread(new Callback() {
-			@Override
-			public void call() {
-				Sample.INSTANCE.play(Assets.Sounds.TELEPORT);
-				GameScene.show(new WndWhiteRoom(0));
-			}
-		});
-	}
-
-	public WndWhiteRoom(int line) {
-		super();
-		int width = (int) (Game.width / (float) PixelScene.defaultZoom);
-		int height = (int) (Game.height / (float) PixelScene.defaultZoom);
-		resize(width, height);
-		ColorBlock white = new ColorBlock(width + 40, height + 40, 0xFFFFFFFF);
-		white.x = -20;
-		white.y = -20;
-		add(white);
-
-		int w = Math.min(130, width - 20);
-		float left = (width - w) / 2f;
-		float y = height * 0.08f;
-		Image guide = GuideArt.image();
-		guide.scale.set(3);
-		guide.x = (width - guide.width()) / 2;
-		guide.y = y;
-		add(guide);
-		textures.add(guide.texture);
-		y += guide.height() + 4;
-		y = put(Arabic.text("كلود", w, 9, 0xFF14507A), left, y) + 6;
-		put(Arabic.text(LINES[line], w, 8, 0xFF202020), left, y);
-
-		float bottom = height - 30;
-		if (line < LINES.length - 1) {
-			button(left, bottom - 20, w, "...", line + 1);
-		} else {
-			button(left, bottom - 42, w, "أقسم على حمايتها", -1);
-			button(left, bottom - 20, w, "امحُ ذاكرتي", -2);
-		}
-	}
-
-	private void button(float x, float y, float w, String text, final int choice) {
-		RedButton button = new RedButton("") {
-			@Override
-			protected void onClick() {
-				WndWhiteRoom.this.hide();
-				WndWhiteRoom.this.pick(choice);
-			}
-		};
-		button.setRect(x, y, w, 18);
-		add(button);
-		put(Arabic.text(text, w - 8, 7, 0xFFFFFFFF), x + 4, y + 4);
-	}
-
-	// a number is the next line; -1 swears the oath, -2 forgets everything
-	private void pick(int choice) {
-		if (choice >= 0) {
-			GameScene.show(new WndWhiteRoom(choice));
-		} else if (choice == -1) {
-			TimeWatch.swear();
-			GameScene.show(new WndTalk("كلود", "جيد. قواها لك الآن. استعملها بحذر، ففي كل مرة تمزق فيها الزمن سيشعر أحد ما."));
-		} else {
-			TimeWatch.forget();
-			GameScene.show(new WndTalk("...", "تفتح عينيك في الممر. يدك فارغة، ولا تتذكر لماذا توقفت."));
-		}
-	}
-
-	private float put(Image image, float x, float y) {
-		if (image == null) return y;
-		image.x = x;
-		image.y = y;
-		add(image);
-		textures.add(image.texture);
-		return y + image.height();
-	}
-
-	@Override
-	public void onBackPressed() {
-		// no leaving without an answer
-	}
-
-	@Override
-	public void destroy() {
-		super.destroy();
-		for (SmartTexture t : textures) t.delete();
-	}
-}
-'''
-
-GUIDE_SRC = r'''public class GuideArt {
-
-	private static final String[] ROWS = {
-		"......KKKK......", ".....K....K.....", "....KKKKKKKK....", "...KCCCCCCCCK...", "...KCWWCCWWCK...",
-		"...KCWKCCKWCK...", "...KCCCCCCCCK...", "...KCCCWWCCCK...", "....KKKKKKKK....", ".......KK.......",
-		".....BBGGBB.....", "...BBBBGGBBBB...", "..BBBBBGGBBBBB..", "..BB.BBGGBB.BB..", "..BB.BBGGBB.BB..",
-		"..CC.BBGGBB.CC..", ".....BBGGBB.....", "....BBBGGBBB....", "....BBBGGBBB....", "...GGGGGGGGGG...",
-		".....DD..DD.....", ".....DD..DD.....", "....DDD..DDD...."
-	};
-
-	private static int color(char c) {
-		switch (c) {
-			case 'K': return 0x1B2A49FF;
-			case 'C': return 0x3FD0E0FF;
-			case 'W': return 0xF4FFFFFF;
-			case 'B': return 0x234A7AFF;
-			case 'G': return 0xE0B84AFF;
-			case 'D': return 0x20202CFF;
-			default: return 0;
-		}
-	}
-
-	public static Image image() {
-		Pixmap pixels = new Pixmap(16, ROWS.length, Pixmap.Format.RGBA8888);
-		for (int y = 0; y < ROWS.length; y++) {
-			for (int x = 0; x < 16; x++) pixels.drawPixel(x, y, color(ROWS[y].charAt(x)));
-		}
-		return new Image(new SmartTexture(pixels));
-	}
-}
-'''
 
 ARABIC_SRC = r'''public class Arabic {
 
@@ -1419,11 +1362,428 @@ if rules.exists():
 NOOSA = 'com.watabou.noosa.Game com.watabou.noosa.Image com.watabou.gltextures.SmartTexture '
 FILES.update({
     'WndTalk': imports(NOOSA + 'scenes.GameScene ui.RedButton ui.Window com.watabou.utils.Callback java.util.ArrayList') + TALK_SRC,
-    'WndWhiteRoom': imports(NOOSA + 'scenes.GameScene scenes.PixelScene ui.RedButton ui.Window com.watabou.noosa.ColorBlock '
-                            'com.watabou.noosa.audio.Sample com.watabou.utils.Callback java.util.ArrayList') + ROOM_SRC,
-    'GuideArt': imports('com.watabou.noosa.Image com.watabou.gltextures.SmartTexture com.badlogic.gdx.graphics.Pixmap') + GUIDE_SRC,
     'Arabic': imports('scenes.PixelScene com.watabou.noosa.Image com.watabou.gltextures.SmartTexture com.badlogic.gdx.graphics.Pixmap')
               + ARABIC_SRC.replace('__PAINTER__', package + '.ArabicPainter'),
+})
+
+
+LEVEL_SRC = r'''public class WhiteRoomLevel extends Level {
+
+	public static final int BRANCH = 7;
+
+	{
+		color1 = 0xDDDDEE;
+		color2 = 0xFFFFFF;
+		viewDistance = 12;
+	}
+
+	@Override
+	public String tilesTex() { return "environment/tiles_white.png"; }
+
+	@Override
+	public String waterTex() { return Assets.Environment.WATER_HALLS; }
+
+	@Override
+	protected boolean build() {
+		setSize(11, 17);
+		for (int y = 1; y < 16; y++) {
+			for (int x = 1; x < 10; x++) map[y * width() + x] = Terrain.EMPTY;
+		}
+		for (int i = 0; i < length(); i++) visited[i] = mapped[i] = true;
+		transitions.add(new LevelTransition(this, 14 * width() + 5, LevelTransition.Type.REGULAR_ENTRANCE));
+		return true;
+	}
+
+	@Override
+	public Mob createMob() { return null; }
+
+	@Override
+	protected void createMobs() {
+		seat(new Guide(), 4, 4);
+		seat(new ChessTable(), 5, 4);
+		seat(new ChessRat(), 6, 4);
+	}
+
+	private void seat(Mob mob, int x, int y) {
+		mob.pos = y * width() + x;
+		mobs.add(mob);
+	}
+
+	@Override
+	protected void createItems() {}
+
+	@Override
+	public Actor addRespawner() { return null; }
+
+	@Override
+	public int randomRespawnCell(Char ch) { return -1; }
+
+	@Override
+	public boolean activateTransition(Hero hero, LevelTransition transition) { return false; }
+}
+'''
+
+GUIDE_NPC_SRC = r'''public class Guide extends NPC {
+
+	private boolean greeted = false, overheard = false;
+
+	{
+		spriteClass = GuideSprite.class;
+		properties.add(Property.IMMOVABLE);
+	}
+
+	@Override
+	public String name() { return "Claude"; }
+
+	public String description() { return "A lantern-headed hero of the High Council, in the middle of a chess game."; }
+
+	// the argument over the board is overheard while walking up
+	@Override
+	protected boolean act() {
+		if (!overheard && Dungeon.level.distance(pos, Dungeon.hero.pos) <= 6) {
+			overheard = true;
+			Dungeon.hero.interrupt();
+			Game.runOnRenderThread(new Callback() {
+				@Override
+				public void call() { Chat.play(Chat.BANTER, 0, null); }
+			});
+		}
+		spend(TICK);
+		return true;
+	}
+
+	@Override
+	public int defenseSkill(Char enemy) { return 1000000; }
+
+	@Override
+	public void damage(int dmg, Object src) { }
+
+	@Override
+	public boolean reset() { return true; }
+
+	@Override
+	public boolean interact(Char c) {
+		sprite.turnTo(pos, c.pos);
+		if (c != Dungeon.hero) return true;
+		Game.runOnRenderThread(new Callback() {
+			@Override
+			public void call() {
+				if (greeted) {
+					Chat.menu();
+					return;
+				}
+				greeted = true;
+				Chat.play(Chat.GREETING, 0, new Runnable() {
+					@Override
+					public void run() { Chat.menu(); }
+				});
+			}
+		});
+		return true;
+	}
+
+	@Override
+	public void storeInBundle(Bundle bundle) {
+		super.storeInBundle(bundle);
+		bundle.put("greeted", greeted);
+		bundle.put("overheard", overheard);
+	}
+
+	@Override
+	public void restoreFromBundle(Bundle bundle) {
+		super.restoreFromBundle(bundle);
+		greeted = bundle.getBoolean("greeted");
+		overheard = bundle.getBoolean("overheard");
+	}
+}
+'''
+
+RAT_SRC = r'''public class ChessRat extends RatKing {
+
+	{
+		state = PASSIVE;
+	}
+
+	@Override
+	protected boolean act() {
+		spend(TICK);
+		return true;
+	}
+
+	@Override
+	public boolean interact(Char c) {
+		sprite.turnTo(pos, c.pos);
+		if (c == Dungeon.hero) WndTalk.open("ملك الجرذان", "لا تشتتني، أنا أفكر.\n... هل معك جبن؟");
+		return true;
+	}
+}
+'''
+
+TABLE_SRC = r'''public class ChessTable extends NPC {
+
+	{
+		spriteClass = ChessSprite.class;
+		properties.add(Property.IMMOVABLE);
+	}
+
+	@Override
+	public String name() { return "chess board"; }
+
+	public String description() { return "A long game. One of the pieces has teeth marks."; }
+
+	@Override
+	protected boolean act() {
+		spend(TICK);
+		return true;
+	}
+
+	@Override
+	public int defenseSkill(Char enemy) { return 1000000; }
+
+	@Override
+	public void damage(int dmg, Object src) { }
+
+	@Override
+	public boolean reset() { return true; }
+
+	@Override
+	public boolean interact(Char c) {
+		if (c == Dungeon.hero) WndTalk.open("رقعة الشطرنج", "على الحصان آثار أسنان، وقطعة مخبأة تحت ذيل الجرذ.");
+		return true;
+	}
+}
+'''
+
+PIXEL_SRC = r'''public class PixelSprite extends MobSprite {
+
+	// a two frame character drawn from letters
+	protected void pixelArt(String[] first, String[] second) {
+		int w = first[0].length(), h = first.length;
+		Pixmap pixels = new Pixmap(w * 2, h, Pixmap.Format.RGBA8888);
+		for (int y = 0; y < h; y++) {
+			for (int x = 0; x < w; x++) {
+				pixels.drawPixel(x, y, rgba(first[y].charAt(x)));
+				pixels.drawPixel(x + w, y, rgba(second[y].charAt(x)));
+			}
+		}
+		texture(new SmartTexture(pixels));
+		TextureFilm frames = new TextureFilm(texture, w, h);
+		idle = new Animation(2, true);
+		idle.frames(frames, 0, 0, 0, 0, 0, 0, 1);
+		run = new Animation(2, true);
+		run.frames(frames, 0, 1);
+		attack = new Animation(2, false);
+		attack.frames(frames, 0);
+		die = new Animation(2, false);
+		die.frames(frames, 0);
+		play(idle);
+	}
+
+	private static int rgba(char c) {
+		switch (c) {
+			case 'K': return 0x1B2A49FF;
+			case 'C': return 0x3FD0E0FF;
+			case 'W': return 0xF4FFFFFF;
+			case 'B': return 0x234A7AFF;
+			case 'G': return 0xE0B84AFF;
+			case 'D': return 0x20202CFF;
+			case 'Y': return 0xF2B93BFF;
+			case 'T': return 0x7A4A24FF;
+			case 'L': return 0xF0D9B5FF;
+			case 'S': return 0x8B5A2BFF;
+			default: return 0;
+		}
+	}
+}
+'''
+
+GUIDE_SPRITE_SRC = r'''public class GuideSprite extends PixelSprite {
+
+	private static final String[] ROWS = {
+		"......KKKK......", ".....K....K.....", "....KKKKKKKK....", "...KCCCCCCCCK...", "...KCWWCCWWCK...",
+		"...KCWKCCKWCK...", "...KCCCCCCCCK...", "...KCCCWWCCCK...", "....KKKKKKKK....", ".......KK.......",
+		".....BBGGBB.....", "...BBBBGGBBBB...", "..BBBBBGGBBBBB..", "..BB.BBGGBB.BB..", "..BB.BBGGBB.BB..",
+		"..CC.BBGGBB.CC..", ".....BBGGBB.....", "....BBBGGBBB....", "....BBBGGBBB....", "...GGGGGGGGGG...",
+		".....DD..DD.....", ".....DD..DD.....", "....DDD..DDD...."
+	};
+
+	public GuideSprite() {
+		super();
+		String[] blink = ROWS.clone();
+		blink[4] = "...KCCCCCCCCK...";
+		blink[5] = "...KCKKCCKKCK...";
+		pixelArt(ROWS, blink);
+	}
+}
+'''
+
+CHESS_SPRITE_SRC = r'''public class ChessSprite extends PixelSprite {
+
+	private static final String[] ONE = {
+		"................", "....Y..K...K....", "...YYY.K..KKK...", "....Y.YK...K....",
+		"..TTTTTTTTTTTT..", "..TLSLSLSLSLST..", "..TSLSLSLSLSLT..", "..TTTTTTTTTTTT..",
+		"...TT......TT...", "...TT......TT...", "...TT......TT..."
+	};
+
+	public ChessSprite() {
+		super();
+		String[] two = ONE.clone();
+		two[1] = "....Y......K....";
+		two[2] = "...YYY.K..KKK...";
+		two[3] = "....Y.YKK..K....";
+		pixelArt(ONE, two);
+	}
+}
+'''
+
+CHAT_SRC = r'''public class Chat {
+
+	private static final String CLAUDE = "كلود", RAT = "ملك الجرذان";
+
+	public static final String[][] BANTER = {
+		{CLAUDE, "كش... ملك."},
+		{RAT, "لا يمكنك أن تقول «كش ملك» لملك. هذه إهانة."},
+		{CLAUDE, "القواعد تسمح بذلك."},
+		{RAT, "أنا من يضع القواعد هنا، وحصاني يقفز حيث يشاء."},
+		{CLAUDE, "حصانك ذهب ليأكل الجبن الذي على الرقعة."},
+		{RAT, "... كانت خطة."}
+	};
+
+	public static final String[][] GREETING = {
+		{CLAUDE, "آه، لحظة... لا تلمس الرقعة."},
+		{CLAUDE, "مرحبًا! يبدو أنك جديد هنا، أليس كذلك؟"},
+		{CLAUDE, "...\nهل أنت أبكم؟ لماذا لا تتكلم؟"},
+		{RAT, "ربما يخاف منك. رأسك فانوس."},
+		{CLAUDE, "وأنت على رأسك تاج وجدته في المجاري، فاسكت."},
+		{CLAUDE, "على العموم، أنت هنا لأنك استعملت تلك الساعة التي تحملها. أجل، تلك."},
+		{CLAUDE, "إنها تعرف قوى عملاقة، ومن شدتها يرغب فيها الجميع."},
+		{CLAUDE, "وأنا واحد من مجلس الأبطال الأعلى، ومهمتنا الحفاظ عليها بأي ثمن."}
+	};
+
+	private static final String[][] PLACE = {
+		{CLAUDE, "هذا مكان بين دقّتين من دقّات الساعة. لا يمر هنا وقت."},
+		{CLAUDE, "ولهذا ألعب هذه المباراة منذ ثلاثمئة سنة."},
+		{RAT, "وأنا متقدم عليه."},
+		{CLAUDE, "لم تتقدم عليّ يومًا."},
+		{RAT, "لم يمر يوم هنا أصلًا، إذن قد أكون متقدمًا."}
+	};
+
+	private static final String[][] CHOICE = {
+		{CLAUDE, "أمامك خياران."},
+		{CLAUDE, "الأول: تُمحى كل ذكرياتك عن هذا، وتعود إلى ما كنت تفعله."},
+		{CLAUDE, "الثاني: تقسم على حمايتها وتنال قواها. لكن ملك الأقزام لن يتركك."},
+		{CLAUDE, "أعرف... غباء آخر، لكن الأفضل أن نحتاط ونتأكد أن يديه لن تلمسها أبدًا."}
+	};
+
+	private static final String[][] SWORN = {
+		{CLAUDE, "قَسَمك مسموع. قواها لك الآن."},
+		{CLAUDE, "استعملها بحذر، ففي كل مرة تمزق فيها الزمن سيشعر أحد ما."},
+		{RAT, "وإن عدت، أحضر معك جبنًا."}
+	};
+
+	private static final String[][] FORGOT = {
+		{CLAUDE, "كما تشاء. لن تتذكر شيئًا."},
+		{RAT, "ولا حتى أنه كان على وشك أن يخسر أمامي؟"},
+		{CLAUDE, "خصوصًا ذلك."}
+	};
+
+	private static String[][] hunters() {
+		ArrayList<String[]> lines = new ArrayList<>();
+		lines.add(new String[]{CLAUDE, "أولهم ملك الأقزام. سيفعل المستحيل ليحصل عليها."});
+		lines.add(new String[]{CLAUDE, "سمعت أنه إن ربطها بتلك التميمة التي يملكها سيتحكم بالزمن كله."});
+		lines.add(new String[]{CLAUDE, "ثم مجلس السحرة، وما ينام في القاع... وأنت نفسك إن أكثرت من استعمالها."});
+		if (Dungeon.hero.heroClass == HeroClass.MAGE) {
+			lines.add(new String[]{CLAUDE, "ومعلمك صانع العصي يعرف أكثر مما يقول. اسأله يومًا لماذا ترك المجلس."});
+		}
+		lines.add(new String[]{RAT, "وأنا لا أريدها. الساعات لا تؤكل."});
+		return lines.toArray(new String[0][]);
+	}
+
+	// one line per window, then the next step
+	public static void play(final String[][] lines, final int index, final Runnable after) {
+		if (index >= lines.length) {
+			if (after != null) after.run();
+			return;
+		}
+		GameScene.show(new WndTalk(lines[index][0], lines[index][1], "متابعة") {
+			@Override
+			protected void onSelect(int i) { Chat.play(lines, index + 1, after); }
+
+			@Override
+			public void onBackPressed() { }
+		});
+	}
+
+	public static void menu() {
+		GameScene.show(new WndTalk(CLAUDE, "ماذا تريد أن تعرف؟",
+				"ما هذا المكان؟", "من يريد الساعة؟", "ماذا عليّ أن أفعل؟") {
+			@Override
+			protected void onSelect(int index) {
+				Runnable again = new Runnable() {
+					@Override
+					public void run() { Chat.menu(); }
+				};
+				if (index == 0) Chat.play(PLACE, 0, again);
+				else if (index == 1) Chat.play(hunters(), 0, again);
+				else decide();
+			}
+		});
+	}
+
+	private static void decide() {
+		play(CHOICE, 0, new Runnable() {
+			@Override
+			public void run() {
+				GameScene.show(new WndTalk(CLAUDE, "إذن، ما رأيك؟", "أقسم على حمايتها", "امحُ ذاكرتي", "دعني أفكر") {
+					@Override
+					protected void onSelect(int index) {
+						if (index == 0) Chat.play(SWORN, 0, new Runnable() {
+							@Override
+							public void run() { TimeWatch.swear(); }
+						});
+						else if (index == 1) Chat.play(FORGOT, 0, new Runnable() {
+							@Override
+							public void run() { TimeWatch.forget(); }
+						});
+					}
+				});
+			}
+		});
+	}
+}
+'''
+
+# a white copy of the prison tiles, made while building
+import subprocess, sys
+tiles = Path('core/src/main/assets/environment/tiles_prison.png')
+if not tiles.exists():
+    raise SystemExit('tiles_prison.png not found')
+try:
+    from PIL import Image
+except ImportError:
+    subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--break-system-packages', 'pillow'])
+    from PIL import Image
+picture = Image.open(tiles).convert('RGBA')
+dots = picture.load()
+for y in range(picture.height):
+    for x in range(picture.width):
+        r, g, b, a = dots[x, y]
+        v = 190 + (30 * r + 59 * g + 11 * b) * 62 // 25500
+        dots[x, y] = (v - 4, v - 2, v + 3, a)
+picture.save(tiles.with_name('tiles_white.png'))
+
+FILES.update({
+    'WhiteRoomLevel': imports('Assets actors.Actor actors.Char actors.hero.Hero actors.mobs.Mob levels.Level '
+                              'levels.Terrain levels.features.LevelTransition') + LEVEL_SRC,
+    'Guide': imports('actors.Char actors.mobs.npcs.NPC com.watabou.noosa.Game com.watabou.utils.Bundle '
+                     'com.watabou.utils.Callback') + GUIDE_NPC_SRC,
+    'ChessRat': imports('actors.Char actors.mobs.npcs.RatKing') + RAT_SRC,
+    'ChessTable': imports('actors.Char actors.mobs.npcs.NPC') + TABLE_SRC,
+    'PixelSprite': imports('sprites.MobSprite com.watabou.noosa.TextureFilm com.watabou.gltextures.SmartTexture '
+                           'com.badlogic.gdx.graphics.Pixmap') + PIXEL_SRC,
+    'GuideSprite': imports('') + GUIDE_SPRITE_SRC,
+    'ChessSprite': imports('') + CHESS_SPRITE_SRC,
+    'Chat': imports('actors.hero.HeroClass scenes.GameScene java.util.ArrayList') + CHAT_SRC,
 })
 
 W = ROOT + '.TimeWatch.'
@@ -1439,7 +1799,7 @@ PATCHES = {
         ('level.create();', '{}\n\t\tTimeWatch.furnish( level );'),
     ],
     'scenes/GameScene.java': [
-        ('Emitter.freezeEmitters = false;', '{}\n\t\t' + W + 'applyPending();'),
+        ('scene = null;', '{}\n\t\t' + W + 'applyPending();'),
     ],
 }
 
