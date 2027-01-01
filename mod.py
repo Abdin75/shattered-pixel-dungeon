@@ -20,7 +20,8 @@ WATCH = r'''public class TimeWatch {
 	private static boolean met = false;
 	private static int roomMove = 0, returnPos = 0, returnHP = 0;
 	private static boolean greetedRoom = false, wake = false, ratSeen = false;
-	private static boolean ratAgain = false, lanternTold = false, sceneDone = false;
+	private static boolean ratAgain = false, lanternTold = false, sceneDone = false, cityRun = false;
+	public static boolean cityStart = false;
 	private static int flames = 0, trialDepth = 3, ratTurn = 0, disturbed = 0;
 	private static int strikes = 0, erasedFloor = 1, deepest = 1, lastPower = -100;
 	private static int[] rooms = new int[31];
@@ -63,6 +64,11 @@ WATCH = r'''public class TimeWatch {
 		pending = null;
 		arrived = 0;
 		asked = false;
+		cityRun = cityStart;
+		if (cityRun) {
+			mode = STORY;
+			trialDepth = 99;
+		}
 	}
 
 	public static void store(Bundle b) {
@@ -85,6 +91,7 @@ WATCH = r'''public class TimeWatch {
 		b.put("watch_ratturn", ratTurn);
 		b.put("watch_told", lanternTold);
 		b.put("watch_scene", sceneDone);
+		b.put("watch_cityrun", cityRun);
 		b.put("watch_flames", flames);
 		b.put("watch_trial", trialDepth);
 		b.put("watch_noise", disturbed);
@@ -114,6 +121,7 @@ WATCH = r'''public class TimeWatch {
 		ratTurn = b.getInt("watch_ratturn");
 		lanternTold = b.getBoolean("watch_told");
 		sceneDone = b.getBoolean("watch_scene");
+		cityRun = b.getBoolean("watch_cityrun");
 		flames = b.getInt("watch_flames");
 		trialDepth = b.getInt("watch_trial");
 		disturbed = b.getInt("watch_noise");
@@ -127,7 +135,7 @@ WATCH = r'''public class TimeWatch {
 	// called each time the hero waits for input
 	public static synchronized void record() {
 		Hero hero = Dungeon.hero;
-		if (pending != null || roomMove != 0 || hero == null || !hero.isAlive() || CityScene.running()) return;
+		if (pending != null || roomMove != 0 || hero == null || !hero.isAlive() || CityScene.active()) return;
 		if (Dungeon.branch == WhiteRoomLevel.BRANCH) {
 			if (!greetedRoom) {
 				greetedRoom = true;
@@ -136,9 +144,21 @@ WATCH = r'''public class TimeWatch {
 			}
 			return;
 		}
+		if (cityRun && !met) {
+			// the city story begins in the white room
+			if (hero.belongings.getItem(ChronoWatch.class) == null) new ChronoWatch().collect();
+			enterRoom();
+			return;
+		}
 		if (wake) {
 			wake = false;
 			WndTalk.open("...", "تفتح عينيك في الممر. يدك فارغة، ولا تتذكر لماذا توقفت.");
+		}
+		// never near death in the city: the ambush comes before the King
+		if (mode == STORY && met && !sceneDone && Dungeon.depth == 19) {
+			sceneDone = true;
+			CityScene.start(true);
+			return;
 		}
 		if (mode == STORY && met) {
 			// checked in the bag, so a rewind can never lose the lantern
@@ -151,12 +171,6 @@ WATCH = r'''public class TimeWatch {
 				WndTalk.open("فانوس الطريق", "في حقيبتك فانوس فارغ. املأه بثلاث شعلات لتعود إلى المكان الأبيض.");
 			}
 			if (Dungeon.depth >= 6) flame(2);
-		}
-		// never near death in the city: the ambush comes before the King
-		if (mode == STORY && met && !sceneDone && Dungeon.depth == 19) {
-			sceneDone = true;
-			CityScene.start(true);
-			return;
 		}
 		if (slot != GamesInProgress.curSlot || seed != Dungeon.seed) {
 			history.clear();
@@ -252,7 +266,7 @@ WATCH = r'''public class TimeWatch {
 	}
 
 	public static boolean saveFromDeath(Hero hero, Object cause) {
-		if (CityScene.running()) {
+		if (CityScene.active()) {
 			hero.HP = 1;
 			return true;
 		}
@@ -298,15 +312,11 @@ WATCH = r'''public class TimeWatch {
 			@Override
 			public void call() {
 				GameScene.show(new WndTalk("الساعة", "ساعة غريبة تنتظرك. كيف تخدمك في هذا العالم؟ لا يمكن تغيير الاختيار.",
-						"القصة", "دائمة بلا حدود", "تحدٍّ بشحنات", "تجربة مشهد المدينة") {
+						"القصة", "دائمة بلا حدود", "تحدٍّ بشحنات") {
 					@Override
 					protected void onSelect(int index) {
 						mode = index == 1 ? ETERNAL : index == 2 ? CHALLENGE : STORY;
-						if (index == 3) {
-							met = true;
-							sceneDone = true;
-							CityScene.start(true);
-						} else if (mode == STORY) GameScene.show(new WndTalk("الساعة الأولى", Story.intro(Dungeon.hero)));
+						if (mode == STORY) GameScene.show(new WndTalk("الساعة الأولى", Story.intro(Dungeon.hero)));
 					}
 					@Override
 					public void onBackPressed() {
@@ -388,6 +398,29 @@ WATCH = r'''public class TimeWatch {
 		});
 	}
 
+	public static boolean cityRun() {
+		return cityRun;
+	}
+
+	static void goCity() {
+		met = true;
+		roomMove = 3;
+		reload();
+	}
+
+	// a hero who could have walked to the city on foot
+	private static void veteran(Hero hero) {
+		hero.lvl = 22;
+		hero.updateHT(true);
+		hero.HP = hero.HT;
+		hero.STR += 5;
+		for (int i = 0; i < 6; i++) {
+			if (hero.belongings.weapon() != null) hero.belongings.weapon().upgrade();
+			if (hero.belongings.armor() != null) hero.belongings.armor().upgrade();
+		}
+		for (int i = 0; i < 4; i++) new PotionOfHealing().collect();
+	}
+
 	private static void enterRoom() {
 		if (pending != null || roomMove != 0) return;
 		roomMove = 1;
@@ -425,6 +458,15 @@ WATCH = r'''public class TimeWatch {
 				Level room = new WhiteRoomLevel();
 				room.create();
 				Dungeon.switchLevel(room, room.entrance());
+			} else if (move == 3) {
+				veteran(Dungeon.hero);
+				history.clear();
+				Dungeon.depth = 19;
+				Dungeon.branch = 0;
+				Dungeon.level = null;
+				Actor.clear();
+				Level city = Dungeon.newLevel();
+				Dungeon.switchLevel(city, -1);
 			} else {
 				if (returnHP > 0) Dungeon.hero.HP = returnHP;
 				Dungeon.branch = 0;
@@ -1403,8 +1445,14 @@ TALK_SRC = r'''public class WndTalk extends Window {
 		float y = 2;
 		faceName = faceOf(speaker);
 		if (faceName != null) {
+			try {
+				face = new Image("sprites/portrait_" + faceName + "_0.png");
+			} catch (Exception e) {
+				ShatteredPixelDungeon.reportException(e);
+			}
+		}
+		if (face != null) {
 			// portrait at the side, name next to it, the words underneath
-			face = new Image("sprites/portrait_" + faceName + "_0.png");
 			face.scale.set(2);
 			face.x = W - face.width();
 			face.y = 1;
@@ -2183,6 +2231,20 @@ CHAT_SRC = r'''public class Chat {
 		play(lines, 0, null);
 	}
 
+	private static void askCity() {
+		GameScene.show(new WndTalk(CLAUDE, "القصة طويلة. هل نكمل الآن إلى مدينة الأقزام؟",
+				"نعم، خذني إلى المدينة", "لا، أعدني") {
+			@Override
+			protected void onSelect(int index) {
+				if (index == 0) TimeWatch.goCity();
+				else TimeWatch.swear();
+			}
+
+			@Override
+			public void onBackPressed() { }
+		});
+	}
+
 	private static void decide() {
 		play(CHOICE, 0, new Runnable() {
 			@Override
@@ -2192,7 +2254,10 @@ CHAT_SRC = r'''public class Chat {
 					protected void onSelect(int index) {
 						if (index == 0) Chat.play(SWORN, 0, new Runnable() {
 							@Override
-							public void run() { TimeWatch.swear(); }
+							public void run() {
+								if (TimeWatch.cityRun()) askCity();
+								else TimeWatch.swear();
+							}
 						});
 						else if (index == 1) Chat.play(FORGOT, 0, new Runnable() {
 							@Override
@@ -2497,13 +2562,18 @@ SCENE_SRC = r'''public class CityScene {
 
 	private static final String CLAUDE = "كلود", RAT = "ملك الجرذان", PIRATE = "القرصان", MERCHANT = "التاجر";
 
-	private static boolean running = false, ambush = false;
+	private static boolean running = false, waiting = false, ambush = false;
 	private static Mob dwarf, claude, rat;
 	private static final ArrayList<Mob> extras = new ArrayList<>();
 	private static Rider car, pirate, merchant;
 	private static int carCell = 0;
 
-	public static boolean running() {
+	// true while the scene is on stage; a scene that lost its window is closed at once
+	public static boolean active() {
+		if (running && !waiting && !GameScene.showingWindow()) {
+			GLog.w("The scene was interrupted.");
+			end();
+		}
 		return running;
 	}
 
@@ -2516,10 +2586,19 @@ SCENE_SRC = r'''public class CityScene {
 	public static void start(boolean isAmbush) {
 		if (running) return;
 		running = true;
+		waiting = true;
 		ambush = isAmbush;
 		Game.runOnRenderThread(new Callback() {
 			@Override
-			public void call() { begin(); }
+			public void call() {
+				try {
+					begin();
+				} catch (Exception e) {
+					ShatteredPixelDungeon.reportException(e);
+					GLog.n("Scene could not start: " + e);
+					end();
+				}
+			}
 		});
 	}
 
@@ -2551,9 +2630,8 @@ SCENE_SRC = r'''public class CityScene {
 
 	private static void vanish(Mob mob) {
 		if (mob == null || !mob.isAlive()) return;
-		sparkle(mob.pos);
 		mob.destroy();
-		mob.sprite.killAndErase();
+		if (mob.sprite != null) mob.sprite.killAndErase();
 	}
 
 	private static void begin() {
@@ -2563,6 +2641,9 @@ SCENE_SRC = r'''public class CityScene {
 		dwarf = null;
 		claude = null;
 		rat = null;
+		car = null;
+		pirate = null;
+		merchant = null;
 		if (ambush) {
 			for (int i = 0; i < 2; i++) {
 				Mob monk = spawn(new Monk(), freeCell(hero.pos, 1, 3));
@@ -2640,7 +2721,21 @@ SCENE_SRC = r'''public class CityScene {
 		PixelScene.shake(3, 1f);
 	}
 
+	// an error in one moment is shown on screen and the scene moves on
 	private static void step(final int i) {
+		waiting = true;
+		try {
+			show(i);
+		} catch (Exception e) {
+			ShatteredPixelDungeon.reportException(e);
+			GLog.n("Scene error at step " + i + ": " + e);
+			if (i < 23) step(i + 1);
+			else end();
+		}
+		waiting = false;
+	}
+
+	private static void show(final int i) {
 		Hero hero = Dungeon.hero;
 		String who = "", text;
 		float auto = 0;
@@ -2790,12 +2885,17 @@ SCENE_SRC = r'''public class CityScene {
 	}
 
 	private static void end() {
+		if (!running) return;
+		running = false;
+		waiting = false;
+		if (car != null) car.killAndErase();
+		if (pirate != null) pirate.killAndErase();
+		if (merchant != null) merchant.killAndErase();
 		vanish(claude);
 		vanish(rat);
 		for (Mob m : extras) vanish(m);
 		Hero hero = Dungeon.hero;
 		hero.HP = Math.max(hero.HP, hero.HT / 2);
-		running = false;
 		GameScene.flash(0x80FFFFFF);
 		GLog.p("Claude is gone. Your wounds have closed.");
 	}
@@ -2873,6 +2973,52 @@ FILES.update({
                          'actors.mobs.Mob actors.mobs.Monk effects.CellEmitter effects.Speck levels.Level '
                          'levels.Terrain scenes.GameScene scenes.PixelScene utils.GLog com.watabou.noosa.Game '
                          'com.watabou.noosa.audio.Sample com.watabou.utils.Callback java.util.ArrayList') + SCENE_SRC,
+})
+
+
+START_SRC = r'''public class CityStartButton {
+
+	// on the hero selection screen: begin straight at the story of the city
+	public static void add(Scene scene) {
+		final Image off = Arabic.text("ابدأ بقصة المدينة", 100, 8, 0xFFFFFFFF);
+		final Image on = Arabic.text("ستبدأ بقصة المدينة ✓", 100, 8, 0xFFFFDD55);
+		float x = (Camera.main.width - 112) / 2f;
+		RedButton button = new RedButton("") {
+			@Override
+			protected void onClick() {
+				TimeWatch.cityStart = !TimeWatch.cityStart;
+				show(off, on);
+			}
+		};
+		button.setRect(x, 26, 112, 20);
+		scene.add(button);
+		for (Image label : new Image[]{off, on}) {
+			if (label == null) continue;
+			label.x = x + 6;
+			label.y = 30;
+			scene.add(label);
+		}
+		show(off, on);
+	}
+
+	private static void show(Image off, Image on) {
+		if (off != null) off.visible = !TimeWatch.cityStart;
+		if (on != null) on.visible = TimeWatch.cityStart;
+	}
+}
+'''
+
+select = read('scenes/HeroSelectScene.java')
+start = select.find('public void create()')
+spot = select.find('fadeIn();', start)
+if start < 0 or spot < 0:
+    raise SystemExit('HeroSelectScene.create not found')
+select = select[:spot] + ROOT + '.CityStartButton.add(HeroSelectScene.this);\n\t\t' + select[spot:]
+(BASE / 'scenes/HeroSelectScene.java').write_text(select, encoding='utf-8')
+
+FILES.update({
+    'CityStartButton': imports('ui.RedButton com.watabou.noosa.Camera com.watabou.noosa.Image '
+                               'com.watabou.noosa.Scene') + START_SRC,
 })
 
 W = ROOT + '.TimeWatch.'
