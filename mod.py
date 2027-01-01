@@ -301,6 +301,9 @@ WATCH = r'''public class TimeWatch {
 			paradox(hero, 2);
 			if (!met) enterRoom();
 		}
+		if (mode == STORY && met && uses % 3 == 0) {
+			WndTalk.open("رؤيا من الماضي", Story.vision(uses / 3 - 1));
+		}
 		if (uses % 7 == 0) {
 			Dungeon.level.drop(new TitanShard(), hero.pos).sprite.drop();
 			GLog.p("The seventh loop: your other self left a gift at your feet.");
@@ -1076,21 +1079,27 @@ STORY_SRC = r'''public class Story {
 			+ "العظام بجانبها عظامي، أو ستصير عظامك. لم أعد أعرف. لا تثق بالعقرب الأخير.";
 
 	public static final String[] PAGES = {
-		"أوقفتُ الزمن ومشيتُ بين جيش كامل. جعلتُ عملاقًا يشيخ حتى صار ترابًا. ثم رجعتُ مرة زائدة، "
-				+ "فقابلتُ نفسي. كان له وجهي، وأراد حياتي.\n\n— من حملها قبلك",
-		"كل وقت تسترده يترك خلفك شخصًا: أنت الذي عاشه. نسميهم المَمْحُوّين. "
-				+ "الزمن لا يمسهم مرة أخرى، وهم لا يغفرون.",
-		"يقول مجلس السحرة إنهم سيستعملونها بحكمة. أول أمنياتهم قائمة أسماء يريدون محوها، "
-				+ "واسم صانع عصي عجوز قرب أعلاها.",
-		"الملك يريد مدينته كما كانت. وما في القاع يريد العالم كما كان قبل أن يُقيَّد. "
-				+ "من يملك الساعة الأولى يملك الأمس."
+		"أرجعتُ الزمن مرة بعد مرة. وفي المرة الأخيرة سمعتُ طرقًا من لا مكان، كأن شيئًا خلف الهواء يريد الدخول. "
+				+ "لا تُكثر من الرجوع.\n\n— من حملها قبلك",
+		"كل وقت تسترده يترك خلفك «أنت» آخر، ذاك الذي عاشه. نسميهم المَمْحُوّين، ولا يغفرون.",
+		"يظنها الأقزام سلاحًا، ويظنها السحرة كنزًا. لا أحد منهم يعرف أنها مفتاح باب.",
+		"ملك الأرض يسهر منذ سنين ليبقى الباب مغلقًا. إن رأيتَ شقًا في الهواء، "
+				+ "فاعلم أن أحدًا أدار الساعة أكثر مما يجب."
 	};
 
+	// glimpses of the past that explain the present
+	private static final String[] VISIONS = {
+		"ترى ملكًا شابًا فوق المجاري يقف أمام شق من ظلام، ويبقى واقفًا حتى ينغلق.",
+		"ترى قزمًا يرفع الساعة ضاحكًا: «سلاح لا يُهزم!». ولا يرى الشق الذي انفتح خلفه.",
+		"ترى جرذًا بتاج كبير يشمّ الهواء، ثم يركض ليخبر رجلًا برأس فانوس أن بابًا يُفتح."
+	};
+
+	public static String vision(int i) {
+		return VISIONS[i % VISIONS.length];
+	}
+
 	public static String intro(Hero hero) {
-		String text = "تسمع دقات خافتة من مكان قريب في هذا الطابق.";
-		if (hero.heroClass == HeroClass.MAGE) text += "\n\nمعلمك، صانع العصي العجوز، ترك مجلس السحرة "
-				+ "ليلة عرفوا مكان هذه الساعة.";
-		return text;
+		return "تسمع دقات خافتة من مكان قريب في هذا الطابق... ودقة أخرى أبعد بكثير، كأنها من خلف باب.";
 	}
 }
 '''
@@ -1156,7 +1165,7 @@ NPC_SRC = r'''public class Adventurer extends NPC {
 	private static final String[] NAMES = {"Sella the huntress", "Dorran the warrior", "Nim the rogue",
 			"Ilse the duelist", "Vael, envoy of the Council"};
 	private static final String[] ARABIC = {"سيلا الصيادة", "دوران المحارب", "نيم اللص", "إلسا المبارزة",
-			"فيلا، مبعوثة المجلس"};
+			"فيلا، مبعوثة السحرة"};
 	private static final String[] WHO = {
 		"نزلتُ من أجل ذهب الأقزام. الآن أريد فقط أن أرى السماء.",
 		"كنت حارس مدينة. قائدي نزل ولم يعد، فها أنا هنا.",
@@ -1164,11 +1173,11 @@ NPC_SRC = r'''public class Adventurer extends NPC {
 		"أبحث عمّن يهزمني. حتى الآن لم يقترب من ذلك إلا الدَّرَج."
 	};
 	private static final String[] NEWS = {
-		"مجلس السحرة يسمع الدقات في نومه. صاروا لا ينامون كثيرًا.",
-		"رجل استعمل ساعة كهذه كثيرًا حتى قابل نفسه. خرج منهما واحد فقط.",
-		"آلة الكهوف لها أمر واحد: أن تجد الساعة الأولى.",
-		"ملك الأقزام يريد مدينته كما كانت تمامًا.",
-		"شيء في القاع يعدّ بالمقلوب."
+		"يقولون إن تحت هذه الأرض ساعة ترجع الزمن. من يدري؟",
+		"في المملكة فوق المجاري ملك لا ينام. لا أحد يعرف لماذا.",
+		"آلة الكهوف لها أمر واحد: أن تجد الساعة.",
+		"ملك الأقزام يبحث عن سلاح لا يُهزم.",
+		"سمعتُ طرقًا من لا مكان. ولم يكن هناك باب."
 	};
 
 	public int kind = 0;
@@ -1236,17 +1245,12 @@ NPC_SRC = r'''public class Adventurer extends NPC {
 				hello += " خذ هذا، ستستعمله أفضل مني.";
 			}
 		}
-		final boolean mage = hero.heroClass == HeroClass.MAGE;
-		String[] options = mage
-				? new String[]{"من أنت؟", "ما الأخبار؟", "مجلس السحرة؟", "وداعًا"}
-				: new String[]{"من أنت؟", "ما الأخبار؟", "وداعًا"};
+		String[] options = {"من أنت؟", "ما الأخبار؟", "وداعًا"};
 		GameScene.show(new WndTalk(ARABIC[kind], hello, options) {
 			@Override
 			protected void onSelect(int index) {
 				if (index == 0) GameScene.show(new WndTalk(ARABIC[kind], WHO[kind]));
 				else if (index == 1) GameScene.show(new WndTalk(ARABIC[kind], NEWS[Math.min(4, (Dungeon.depth - 1) / 5)]));
-				else if (index == 2 && mage) GameScene.show(new WndTalk(ARABIC[kind],
-						"صانع عصي عجوز تركهم، ولم يسامحوه أبدًا. إن كنت تلميذه فاحذر."));
 			}
 		});
 	}
@@ -1263,7 +1267,7 @@ NPC_SRC = r'''public class Adventurer extends NPC {
 					leave();
 					TimeWatch.hunters(hero);
 				} else {
-					GameScene.show(new WndTalk(ARABIC[4], "نصحح أخطاءنا. كلها. ثم نصحح من يتذكرها."));
+					GameScene.show(new WndTalk(ARABIC[4], "سنصير أقوى من كل الملوك. ساعة ترجع الزمن، ما الذي قد يحدث؟"));
 				}
 			}
 		});
@@ -1281,7 +1285,7 @@ NPC_SRC = r'''public class Adventurer extends NPC {
 			if (hero.belongings.armor() != null) hero.belongings.armor().upgrade();
 		}
 		String text = "قرار حكيم. عتادك أقوى الآن.";
-		if (hero.heroClass == HeroClass.MAGE) text += "\n\nثم تتذكر معلمك العجوز، فتبرد يداك.";
+		text += "\n\nثم تسمع صوت كلود في رأسك: «سلّمتَ مفتاح الباب لمن لا يعرف أنه مفتاح.»";
 		GameScene.show(new WndTalk(ARABIC[4], text));
 		leave();
 	}
@@ -1745,12 +1749,18 @@ GUIDE_NPC_SRC = r'''public class Guide extends NPC {
 	// the argument over the board is overheard while walking up
 	@Override
 	protected boolean act() {
-		if (!overheard && Dungeon.branch == WhiteRoomLevel.BRANCH && Dungeon.level.distance(pos, Dungeon.hero.pos) <= 6) {
+		if (!overheard && Dungeon.branch == WhiteRoomLevel.BRANCH && Dungeon.level.distance(pos, Dungeon.hero.pos) <= 5) {
 			overheard = true;
 			Dungeon.hero.interrupt();
 			Game.runOnRenderThread(new Callback() {
 				@Override
-				public void call() { Chat.play(Chat.banter(), 0, null); }
+				public void call() {
+					greeted = true;
+					Chat.play(Chat.banter(), 0, new Runnable() {
+						@Override
+						public void run() { Chat.greet(); }
+					});
+				}
 			});
 		}
 		spend(TICK);
@@ -1778,6 +1788,7 @@ GUIDE_NPC_SRC = r'''public class Guide extends NPC {
 					return;
 				}
 				greeted = true;
+				overheard = true;
 				Chat.play(Chat.greeting(), 0, new Runnable() {
 					@Override
 					public void run() { Chat.menu(); }
@@ -1975,77 +1986,97 @@ CHAT_SRC = r'''public class Chat {
 	private static final String CLAUDE = "كلود", RAT = "ملك الجرذان", SCRIBE = "المؤرخة";
 
 	private static final String[][] BANTER = {
-		{CLAUDE, "كش... ملك."},
-		{RAT, "لا يمكنك أن تقول «كش ملك» لملك. هذه إهانة."},
-		{CLAUDE, "القواعد تسمح بذلك."},
-		{RAT, "أنا من يضع القواعد هنا، وحصاني يقفز حيث يشاء."},
-		{CLAUDE, "حصانك ذهب ليأكل الجبن الذي على الرقعة."},
-		{RAT, "... كانت خطة."}
+		{CLAUDE, "حسنًا... كش ملك."},
+		{RAT, "مهلًا، هناك مشكلة. أنت تغش."},
+		{CLAUDE, "كيف عرفت أني أغش؟ أعطني دليلًا."},
+		{RAT, "سأجده. وكيف تجرؤ أن تكذب على ملك؟"},
+		{CLAUDE, "كما تجرأتُ وأكلتُ جبنه."},
+		{RAT, "... حسنًا، أعترف. هذه قوية."}
+	};
+
+	private static final String[][] GREETING = {
+		{CLAUDE, "أوه، مرحبًا! لم أنتبه لك."},
+		{RAT, "لم تقل لي إنك عزمتَ ضيوفًا."},
+		{CLAUDE, "حسنًا... يمكنك القول إنه ضيف مفاجئ."},
+		{RAT, "لسوء حظك تأخرت، لقد أكلتُ كل الحلوى."},
+		{CLAUDE, "أنت لا تترك حلوى أبدًا."},
+		{RAT, "لستُ أنا من طلب منك أن تحضر حلوى بالجبن."},
+		{CLAUDE, "على العموم، لا بد أنك استعملت تلك الساعة التي تحملها بيدك."},
+		{CLAUDE, "إنها ساعة زمن: ترجع الزمن إلى الوراء، وتفعل أمورًا غريبة أخرى."},
+		{CLAUDE, "وأنا من يستقبل كل حارس جديد لها. فاسأل ما تشاء قبل أن تقرر."},
+		{RAT, "واسأل بسرعة، الرقعة تنتظر."}
 	};
 
 	private static final String[][] BANTER_BACK = {
 		{CLAUDE, "كش ملك."},
-		{RAT, "لم أكن أنظر. الحركة لاغية."},
-		{SCRIBE, "لقد كتبتُ الحركة. لا رجعة فيها."},
-		{RAT, "من سمح للكتاب بالدخول؟"}
-	};
-
-	private static final String[][] GREETING = {
-		{CLAUDE, "آه، لحظة... لا تلمس الرقعة."},
-		{CLAUDE, "مرحبًا! يبدو أنك جديد هنا، أليس كذلك؟"},
-		{CLAUDE, "..."},
-		{CLAUDE, "هل أنت أبكم؟ لماذا لا تتكلم؟"},
-		{RAT, "ربما يخاف منك. رأسك فانوس."},
-		{CLAUDE, "وأنت على رأسك تاج وجدته في المجاري، فاسكت."},
-		{RAT, "وجدته بشرف! كان يلمع في القاذورات ولم يطالب به أحد."},
-		{CLAUDE, "على العموم... أنت هنا لأنك استعملت تلك الساعة التي تحملها. أجل، تلك."},
-		{CLAUDE, "إنها تعرف قوى عملاقة، ومن شدتها يرغب فيها الجميع."},
-		{CLAUDE, "وأنا واحد من مجلس الأبطال الأعلى، ومهمتنا الحفاظ عليها بأي ثمن."},
-		{CLAUDE, "لا وقت يمر هنا، فاسألني ما تريد قبل أن تقرر."},
-		{RAT, "ولا يوجد كرسي لك. أخذتُ الوحيد."}
+		{RAT, "مهلًا، هذه القطعة لم تكن هنا."},
+		{CLAUDE, "كانت هنا دائمًا."},
+		{SCRIBE, "كتبتُ أنك حرّكتها قبل لحظة."},
+		{RAT, "أرأيت؟ لديّ دليل!"},
+		{CLAUDE, "من سمح للكتاب بالدخول؟"}
 	};
 
 	private static final String[][] WELCOME_BACK = {
-		{CLAUDE, "آه، النور! لقد ملأتَ الفانوس."},
-		{CLAUDE, "قلتُ: هذا لن يعود. وقال الجرذ: بل سيعود ومعه جبن."},
-		{RAT, "أين الجبن؟"},
-		{CLAUDE, "دعه. هذه المؤرخة، صاحبة المقعد الخامس في المجلس."},
-		{SCRIBE, "أكتب ما حدث، وما سيحدث، وما مُحي أيضًا."}
+		{CLAUDE, "أوه، أنت مجددًا! ملأتَ الفانوس."},
+		{RAT, "لم تقل لي إنه صار يأتي متى شاء."},
+		{CLAUDE, "من ملأ الفانوس فله الباب."},
+		{RAT, "هل ملأه بالجبن؟"},
+		{CLAUDE, "بالنور."},
+		{RAT, "يا خسارة."},
+		{CLAUDE, "هذه المؤرخة، تكتب للملك كل ما يحدث."},
+		{SCRIBE, "وما مُحي أيضًا."}
+	};
+
+	private static final String[][] WATCH = {
+		{CLAUDE, "ساعة زمن. تأخذك إلى الماضي فقط، لا إلى الأمام أبدًا."},
+		{CLAUDE, "وأحيانًا ترى في الماضي ما يشرح لك الحاضر."},
+		{CLAUDE, "لكن سرها أن قواها تقدر على فتح باب بين العوالم."},
+		{RAT, "باب؟ لا أحب الأبواب، تدخل منها القطط."},
+		{CLAUDE, "ليت الذي خلفه قطة. خلفه شر صافٍ، بلا مطالب ولا أهداف، لا يريد إلا أن يفسد كل شيء."},
+		{RAT, "... حتى الجبن؟"},
+		{CLAUDE, "حتى الجبن."},
+		{RAT, "إذن نغلقه."}
+	};
+
+	private static final String[][] COUNCIL = {
+		{CLAUDE, "جماعتنا لها هدف واحد: أن يبقى ذلك الباب مغلقًا."},
+		{CLAUDE, "ورئيسنا ملك الأرض، ملك المملكة التي فوق المجاري."},
+		{RAT, "وأنا ملك أيضًا."},
+		{CLAUDE, "أنت ملك سلة الجبن."},
+		{RAT, "مملكة عظيمة."},
+		{CLAUDE, "لا أحد يعرف السر غيرنا، حتى ملك الأقزام لا يعرفه."}
+	};
+
+	private static final String[][] LANDKING = {
+		{CLAUDE, "ملك المملكة التي فوق رأسك، ولا ينام إلا قليلًا."},
+		{CLAUDE, "جمعنا يوم عرف ما خلف الباب."},
+		{RAT, "دعاني مرة إلى قصره."},
+		{CLAUDE, "دعاك لتخرج من مطبخه."},
+		{RAT, "الدعوة دعوة."}
 	};
 
 	private static final String[][] PLACE = {
 		{CLAUDE, "هذا مكان بين دقّتين من دقّات الساعة."},
-		{CLAUDE, "كل من يحملها يسقط هنا مرة على الأقل. بعضهم يبكي، وبعضهم يصرخ."},
-		{CLAUDE, "وأنت تقف صامتًا. لا بأس، هذا أفضل من الصراخ."},
-		{CLAUDE, "أما أنا فألعب هذه المباراة منذ ثلاثمئة سنة."},
-		{RAT, "وأنا متقدم عليه."},
-		{CLAUDE, "لم تتقدم عليّ يومًا."},
-		{RAT, "لم يمر يوم هنا أصلًا، إذن قد أكون متقدمًا."}
+		{RAT, "دقّتين من ماذا؟ أنا ملك ولم يخبرني أحد."},
+		{CLAUDE, "أخبرتك مئة مرة."},
+		{RAT, "أنا ملك، لا أستمع."},
+		{CLAUDE, "كل من يحملها يصل إلى هنا أول مرة، وأنا أنتظره."},
+		{RAT, "وأنا أنتظر الحلوى."}
 	};
 
-	private static final String[][] COUNCIL = {
-		{CLAUDE, "مجلس الأبطال الأعلى سبعة مقاعد."},
-		{CLAUDE, "كل مقعد لمن حمى شيئًا لا يجب أن يقع في يد أحد."},
-		{CLAUDE, "لا نحكم ولا نحارب الممالك. نحرس فقط: سيفًا لا يصدأ، وكتابًا يكتب نفسه، وهذه الساعة."},
-		{RAT, "وأنا المقعد الثامن."},
-		{CLAUDE, "أنت المقعد الذي نضع عليه الجبن."},
-		{RAT, "منصب مهم."},
-		{CLAUDE, "أما آخر من حرس الساعة قبلك... لا. هذه قصة تأتي في وقتها."}
-	};
-
-	private static final String[][] WATCH = {
-		{CLAUDE, "قبل أن تدق هذه الساعة لم يكن شيء ينتهي. لا ليل ولا حرب ولا جوع."},
-		{CLAUDE, "ثم دقت أول دقة، فصار لكل شيء آخِر."},
-		{CLAUDE, "من يملكها لا يملك الوقت، بل يملك ما هو أخطر: متى ينتهي الشيء."},
-		{CLAUDE, "وكلما أرجعتها بقي في الزمن الملغى شخص يشبهك تمامًا."},
-		{RAT, "أسوأ أنواع الأشباه: من يأكل جبنك."}
+	private static final String[][] HUNTERS = {
+		{CLAUDE, "أولهم ملك الأقزام. يظنها مجرد سلاح قوي، ولا يعرف سرها."},
+		{CLAUDE, "وإن ربطها بتلك التميمة التي يملكها، فقد يفتح الباب وهو يظن أنه يملك الزمن."},
+		{CLAUDE, "وغيره كثير: لصوص وسحرة وتجار، كلهم يرون القوة ولا يرون الباب."},
+		{CLAUDE, "وأنت نفسك أيضًا: إن أكثرت من الرجوع لحق بك من تركتَه خلفك."},
+		{RAT, "وأنا أريد الجبن فقط. أنا الأفضل هنا."}
 	};
 
 	private static final String[][] KING = {
 		{RAT, "أنا ملك الجرذان! ملك على كل ما تحت المجاري وبعض ما فوقها."},
 		{CLAUDE, "مملكته ستة جرذان، وأحدهم استقال."},
 		{RAT, "أخذ إجازة!"},
-		{CLAUDE, "شمّ الساعة قبل أن يراها أحد، لذلك أبقيه قريبًا."},
+		{CLAUDE, "شمّ الباب قبل أن يراه أحد، لذلك أبقيه قريبًا."},
 		{RAT, "وللجبن أيضًا."}
 	};
 
@@ -2056,18 +2087,17 @@ CHAT_SRC = r'''public class Chat {
 	};
 
 	private static final String[][] CHOICE = {
-		{CLAUDE, "أمامك خياران."},
-		{CLAUDE, "الأول: تُمحى كل ذكرياتك عن هذا، وتعود إلى ما كنت تفعله."},
-		{CLAUDE, "الثاني: تقسم على حمايتها وتنال قواها. لكن ملك الأقزام لن يتركك."},
-		{CLAUDE, "أعرف... غباء آخر، لكن الأفضل أن نحتاط ونتأكد أن يديه لن تلمسها أبدًا."}
+		{CLAUDE, "إذن أمامك خياران."},
+		{CLAUDE, "تُمحى كل ذكرياتك عن هذا، وتعود إلى ما كنت تفعله."},
+		{CLAUDE, "أو تقسم على حمايتها، وتنال قواها. لكن ملك الأقزام سيفعل المستحيل ليأخذها."},
+		{CLAUDE, "أعرف... غباء آخر، لكن الأفضل أن نحتاط ونتأكد أن يديه لن تلمسها."}
 	};
 
 	private static final String[][] SWORN = {
-		{CLAUDE, "قَسَمك مسموع. قواها لك الآن."},
-		{CLAUDE, "استعملها بحذر، ففي كل مرة تمزق فيها الزمن سيشعر أحد ما."},
-		{CLAUDE, "وخذ هذا الفانوس. إنه فارغ الآن."},
-		{CLAUDE, "املأه بثلاث شعلات: سيد المجاري، وظلّان يمتحنانك في الطوابق. حين يمتلئ أضئه وستجدني."},
-		{RAT, "وأحضر معك جبنًا."}
+		{CLAUDE, "قَسَمك مسموع. منذ الآن أنت من جماعتنا."},
+		{CLAUDE, "قوى الساعة لك، لكن تذكر: كلما أدرتها أكثر سمعك من خلف الباب."},
+		{CLAUDE, "خذ هذا الفانوس. املأه بثلاث شعلات: سيد المجاري، وظلّان يمتحنانك. حين يمتلئ أضئه وستجدني."},
+		{RAT, "وأحضر معك حلوى بالجبن."}
 	};
 
 	private static final String[][] FORGOT = {
@@ -2078,49 +2108,17 @@ CHAT_SRC = r'''public class Chat {
 
 	private static final String[][] WROTE = {
 		{SCRIBE, "كتبتُ أنك وقفتَ أمام سيد المجاري والظلين ولم تهرب."},
-		{SCRIBE, "ورأيتُ من تركتَهم خلفك حين أرجعتَ الساعة. بعضهم ما زال يبحث عنك."},
+		{SCRIBE, "وكتبتُ أن الباب ارتجّ كلما أرجعتَ الساعة."},
 		{RAT, "وهل كتبتِ أني ربحت؟"},
 		{SCRIBE, "كتبتُ أنك أكلت قطعة من الرقعة."}
 	};
 
 	private static final String[][] NEXT = {
-		{SCRIBE, "صفحة مدينة الأقزام ما زالت تُكتب. أرى الملك يلمس تميمته... ويبتسم."},
+		{SCRIBE, "أرى ملك الأقزام يلمس تميمته ويبتسم... ولا يرى الشق الذي ينفتح خلفه."},
 		{CLAUDE, "حين تبلغ مدينته سنتكلم. احترس حتى ذلك الحين."},
 		{RAT, "وإن وجدتَ جبنًا في مدينته..."},
 		{CLAUDE, "لا."}
 	};
-
-	private static boolean mage() {
-		return Dungeon.hero.heroClass == HeroClass.MAGE;
-	}
-
-	private static String[][] teacher() {
-		if (!mage()) return new String[][]{
-				{CLAUDE, "صانع العصي العجوز؟ رجل ترك مجلس السحرة حين عرف ما ينوون فعله بالساعة."},
-				{CLAUDE, "إن قابلته في السجن فكن لطيفًا معه. شرب شايي ولم يغسل الكوب، لكنه رجل طيب."}
-		};
-		return new String[][]{
-				{CLAUDE, "معلمك؟ العجوز صاحب الأصابع المحروقة."},
-				{CLAUDE, "كان أبرع صانع عصي في مجلس السحرة. وطلبوا منه يومًا عصًا توقف الزمن."},
-				{CLAUDE, "فبحث سنين حتى عرف أن لا عصا تفعل ذلك... إلا الساعة الأولى."},
-				{CLAUDE, "ولما عرف ما ينوون فعله بها أحرق أوراقه وخرج ليلًا. جاء إليّ وشرب شايي ولم يغسل الكوب."},
-				{RAT, "أنا أيضًا لا أغسل الكوب."},
-				{CLAUDE, "أنت لا تملك كوبًا."},
-				{RAT, "أستعمل كوبك حين تنظر إلى الرقعة."},
-				{CLAUDE, "... لم يخبرك بشيء ليحميك، فلا تلمه."},
-				{CLAUDE, "واسأله حين تلقاه عن قَسَمه، فقد أقسم هو أيضًا."}
-		};
-	}
-
-	private static String[][] hunters() {
-		ArrayList<String[]> lines = new ArrayList<>();
-		lines.add(new String[]{CLAUDE, "أولهم ملك الأقزام. سيفعل المستحيل ليحصل عليها."});
-		lines.add(new String[]{CLAUDE, "سمعت أنه إن ربطها بتلك التميمة التي يملكها سيتحكم بالزمن كله."});
-		lines.add(new String[]{CLAUDE, "ثم مجلس السحرة، وما ينام في القاع... وأنت نفسك إن أكثرت من استعمالها."});
-		if (mage()) lines.add(new String[]{CLAUDE, "والسحرة يعرفون أنك تلميذ الرجل الذي تركهم. لا تثق بمبعوثيهم."});
-		lines.add(new String[]{RAT, "وأنا لا أريدها. الساعات لا تؤكل."});
-		return lines.toArray(new String[0][]);
-	}
 
 	public static String[][] banter() {
 		return TimeWatch.returning() ? BANTER_BACK : BANTER;
@@ -2128,6 +2126,10 @@ CHAT_SRC = r'''public class Chat {
 
 	public static String[][] greeting() {
 		return TimeWatch.returning() ? WELCOME_BACK : GREETING;
+	}
+
+	public static void greet() {
+		play(greeting(), 0, again());
 	}
 
 	// one line per window, then the next step
@@ -2167,14 +2169,12 @@ CHAT_SRC = r'''public class Chat {
 			return;
 		}
 		GameScene.show(new WndTalk(CLAUDE, "ماذا تريد أن تعرف؟",
-				"ما هذا المكان؟", mage() ? "كيف تعرف معلمي؟" : "من هو صانع العصي؟",
-				"من هم مجلس الأبطال؟", "أسئلة أخرى", "ماذا عليّ أن أفعل؟") {
+				"ما سر هذه الساعة؟", "من أنتم؟", "أسئلة أخرى", "ماذا عليّ أن أفعل؟") {
 			@Override
 			protected void onSelect(int index) {
-				if (index == 0) Chat.play(PLACE, 0, again());
-				else if (index == 1) Chat.play(teacher(), 0, again());
-				else if (index == 2) Chat.play(COUNCIL, 0, again());
-				else if (index == 3) more();
+				if (index == 0) Chat.play(WATCH, 0, again());
+				else if (index == 1) Chat.play(COUNCIL, 0, again());
+				else if (index == 2) more();
 				else decide();
 			}
 		});
@@ -2182,13 +2182,14 @@ CHAT_SRC = r'''public class Chat {
 
 	private static void more() {
 		GameScene.show(new WndTalk(CLAUDE, "اسأل.",
-				"ما هذه الساعة؟", "من يريدها؟", "ومن هذا الجرذ؟", "لماذا رأسك فانوس؟", "رجوع") {
+				"ما هذا المكان؟", "من هو ملك الأرض؟", "من يريدها؟", "ومن هذا الجرذ؟", "لماذا رأسك فانوس؟", "رجوع") {
 			@Override
 			protected void onSelect(int index) {
-				if (index == 0) Chat.play(WATCH, 0, again());
-				else if (index == 1) Chat.play(hunters(), 0, again());
-				else if (index == 2) Chat.play(KING, 0, again());
-				else if (index == 3) Chat.play(HEAD, 0, again());
+				if (index == 0) Chat.play(PLACE, 0, again());
+				else if (index == 1) Chat.play(LANDKING, 0, again());
+				else if (index == 2) Chat.play(HUNTERS, 0, again());
+				else if (index == 3) Chat.play(KING, 0, again());
+				else if (index == 4) Chat.play(HEAD, 0, again());
 				else Chat.menu();
 			}
 		});
@@ -2218,12 +2219,12 @@ CHAT_SRC = r'''public class Chat {
 				{RAT, "لحظة... ألم أقل هذا من قبل؟"},
 				{RAT, "شممتُ دقّة. أرجعتَ الساعة، أليس كذلك؟"},
 				{RAT, "اسمع نصيحة ملك: لا تستعمل قواها باستهتار."},
-				{RAT, "كل مرة تترك خلفك «أنت» آخر، وهو لا يطلب الجبن بأدب."}};
+				{RAT, "كلما أدرتها طرق شيء ذلك الباب أقوى."}};
 		else if (sworn) lines = new String[][]{
 				{RAT, "أنت! أعرف هذا الوجه... المكان الأبيض، ورقعة الشطرنج."},
-				{RAT, "لما التفت كلود إليك حركتُ حصاني مرتين. أفضل يوم لي منذ ثلاثمئة سنة."},
-				{RAT, "والساعة ما زالت معك؟ احرسها، فقد سمعت خطوات الأقزام تحت."},
-				{RAT, "... هل أحضرت الجبن؟"}};
+				{RAT, "لما التفت كلود إليك حركتُ حصاني مرتين. وهذا ليس غشًا، هذا قانون ملكي."},
+				{RAT, "والساعة ما زالت معك؟ احرسها."},
+				{RAT, "... هل أحضرت الحلوى؟"}};
 		else lines = new String[][]{
 				{RAT, "أنت! ... لا تتذكرني، أليس كذلك؟"},
 				{RAT, "رأيتك في مكان أبيض أمام رقعة شطرنج، ثم اخترتَ أن تنسى كل شيء."},
@@ -2788,19 +2789,19 @@ SCENE_SRC = r'''public class CityScene {
 				break;
 			case 5:
 				who = CLAUDE;
-				text = "اسمع جيدًا، فليس عندنا وقت كثير، حتى لو أوقفتُه.";
+				text = "اسمع جيدًا، فالأمر أكبر بكثير من ملك الأقزام.";
 				break;
 			case 6:
 				who = CLAUDE;
-				text = "معلمك صانع العصي لم يكن مجرد عجوز يصنع العصي. كنا، هو وأنا وآخرون، جزءًا من أمر أعمق من هذا الملك.";
+				text = "تلك الساعة لا ترجع الزمن فقط. قواها تقدر على فتح باب بين العوالم.";
 				break;
 			case 7:
 				who = CLAUDE;
-				text = "شيء يهدد العالم كله، يجمع الأدوات الخارقة واحدة بعد أخرى. والساعة من آخر ما ينقصه.";
+				text = "وخلف الباب شر صافٍ، لا مطالب له ولا أهداف، لا يريد إلا أن ينشر الفساد.";
 				break;
 			case 8:
 				who = CLAUDE;
-				text = "معلمك قطع أول خيط يقوده إليها ثم اختفى بين العصي. لهذا لم يخبرك: من يعرف يُطارَد.";
+				text = "نحن نبقيه مغلقًا، ورئيسنا ملك الأرض. أما ملك الأقزام فيظنها مجرد سلاح قوي.";
 				break;
 			case 9:
 				Sample.INSTANCE.play(Assets.Sounds.SHATTER);
@@ -2819,7 +2820,7 @@ SCENE_SRC = r'''public class CityScene {
 				break;
 			case 12:
 				who = PIRATE;
-				text = "أخيرًا! منذ سمعت بهذه الساعة وأنا أحفر خلفها. سلّمها يا فتى.";
+				text = "أخيرًا! سلاح يرجع الزمن، وأنا أحفر خلفه منذ سنين. سلّمه يا فتى.";
 				break;
 			case 13:
 				who = MERCHANT;
@@ -2856,7 +2857,7 @@ SCENE_SRC = r'''public class CityScene {
 				break;
 			case 19:
 				who = CLAUDE;
-				text = "حسنًا يا صديقنا... أظن أنه علينا أولًا أن نجهزك لقتال ملك الأقزام.";
+				text = "حسنًا يا صديقنا... قبل أن يعرف ملك الأقزام أكثر، علينا أولًا أن نجهزك لقتاله.";
 				break;
 			case 20:
 				who = RAT;
