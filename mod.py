@@ -20,7 +20,7 @@ WATCH = r'''public class TimeWatch {
 	private static boolean met = false;
 	private static int roomMove = 0, returnPos = 0, returnHP = 0;
 	private static boolean greetedRoom = false, wake = false, ratSeen = false;
-	private static boolean ratAgain = false, lanternTold = false;
+	private static boolean ratAgain = false, lanternTold = false, sceneDone = false;
 	private static int flames = 0, trialDepth = 3, ratTurn = 0, disturbed = 0;
 	private static int strikes = 0, erasedFloor = 1, deepest = 1, lastPower = -100;
 	private static int[] rooms = new int[31];
@@ -48,6 +48,7 @@ WATCH = r'''public class TimeWatch {
 		ratSeen = false;
 		ratAgain = false;
 		lanternTold = false;
+		sceneDone = false;
 		flames = 0;
 		trialDepth = 3;
 		ratTurn = 0;
@@ -83,6 +84,7 @@ WATCH = r'''public class TimeWatch {
 		b.put("watch_ratagain", ratAgain);
 		b.put("watch_ratturn", ratTurn);
 		b.put("watch_told", lanternTold);
+		b.put("watch_scene", sceneDone);
 		b.put("watch_flames", flames);
 		b.put("watch_trial", trialDepth);
 		b.put("watch_noise", disturbed);
@@ -111,6 +113,7 @@ WATCH = r'''public class TimeWatch {
 		ratAgain = b.getBoolean("watch_ratagain");
 		ratTurn = b.getInt("watch_ratturn");
 		lanternTold = b.getBoolean("watch_told");
+		sceneDone = b.getBoolean("watch_scene");
 		flames = b.getInt("watch_flames");
 		trialDepth = b.getInt("watch_trial");
 		disturbed = b.getInt("watch_noise");
@@ -124,7 +127,7 @@ WATCH = r'''public class TimeWatch {
 	// called each time the hero waits for input
 	public static synchronized void record() {
 		Hero hero = Dungeon.hero;
-		if (pending != null || roomMove != 0 || hero == null || !hero.isAlive()) return;
+		if (pending != null || roomMove != 0 || hero == null || !hero.isAlive() || CityScene.running()) return;
 		if (Dungeon.branch == WhiteRoomLevel.BRANCH) {
 			if (!greetedRoom) {
 				greetedRoom = true;
@@ -148,6 +151,12 @@ WATCH = r'''public class TimeWatch {
 				WndTalk.open("فانوس الطريق", "في حقيبتك فانوس فارغ. املأه بثلاث شعلات لتعود إلى المكان الأبيض.");
 			}
 			if (Dungeon.depth >= 6) flame(2);
+		}
+		// never near death in the city: the ambush comes before the King
+		if (mode == STORY && met && !sceneDone && Dungeon.depth == 19) {
+			sceneDone = true;
+			CityScene.start(true);
+			return;
 		}
 		if (slot != GamesInProgress.curSlot || seed != Dungeon.seed) {
 			history.clear();
@@ -235,7 +244,27 @@ WATCH = r'''public class TimeWatch {
 		}
 	}
 
-	public static boolean saveFromDeath(Hero hero) {
+	private static boolean dwarfish(Object cause) {
+		if (cause == null) return false;
+		String name = cause.getClass().getSimpleName();
+		return name.equals("Ghoul") || name.equals("Warlock") || name.equals("Monk")
+				|| name.equals("Senior") || name.equals("DarkBolt");
+	}
+
+	public static boolean saveFromDeath(Hero hero, Object cause) {
+		if (CityScene.running()) {
+			hero.HP = 1;
+			return true;
+		}
+		// the last blow of a dwarf in their city: Claude steps in, before the watch does
+		if (pending == null && mode == STORY && met && !sceneDone && Dungeon.branch == 0
+				&& Dungeon.depth >= 16 && Dungeon.depth <= 19 && dwarfish(cause)) {
+			sceneDone = true;
+			hero.HP = 1;
+			CityScene.freezeAll();
+			CityScene.start(false);
+			return true;
+		}
 		if (pending == null) {
 			if (slot != GamesInProgress.curSlot || seed != Dungeon.seed) return false;
 			if (hero.belongings.getItem(ChronoWatch.class) == null) return false;
@@ -269,11 +298,15 @@ WATCH = r'''public class TimeWatch {
 			@Override
 			public void call() {
 				GameScene.show(new WndTalk("الساعة", "ساعة غريبة تنتظرك. كيف تخدمك في هذا العالم؟ لا يمكن تغيير الاختيار.",
-						"القصة", "دائمة بلا حدود", "تحدٍّ بشحنات") {
+						"القصة", "دائمة بلا حدود", "تحدٍّ بشحنات", "تجربة مشهد المدينة") {
 					@Override
 					protected void onSelect(int index) {
-						mode = index == 0 ? STORY : index == 1 ? ETERNAL : CHALLENGE;
-						if (mode == STORY) GameScene.show(new WndTalk("الساعة الأولى", Story.intro(Dungeon.hero)));
+						mode = index == 1 ? ETERNAL : index == 2 ? CHALLENGE : STORY;
+						if (index == 3) {
+							met = true;
+							sceneDone = true;
+							CityScene.start(true);
+						} else if (mode == STORY) GameScene.show(new WndTalk("الساعة الأولى", Story.intro(Dungeon.hero)));
 					}
 					@Override
 					public void onBackPressed() {
@@ -1358,17 +1391,30 @@ TALK_SRC = r'''public class WndTalk extends Window {
 	private static final float SIZE = 8.5f;
 	private final ArrayList<SmartTexture> textures = new ArrayList<>();
 	private final String[] words;
-	private Image body;
+	private Image body, face;
+	private String faceName;
+	private boolean mouth = false;
 	private int shown = 1;
-	private float wait = 0;
+	private float wait = 0, auto = 0, waited = 0;
 
 	public WndTalk(String speaker, String text, String... options) {
 		super();
 		words = text.split(" ");
 		float y = 2;
-		y = put(Arabic.text(speaker, W, 9.5f, 0xFFFFDD55), 0, y) + 4;
+		faceName = faceOf(speaker);
+		if (faceName != null) {
+			// portrait at the side, name next to it, the words underneath
+			face = new Image("sprites/portrait_" + faceName + "_0.png");
+			face.scale.set(2);
+			face.x = W - face.width();
+			face.y = 1;
+			add(face);
+			put(Arabic.text(speaker, W - 38, 10, 0xFFFFDD55), 0, 10);
+			y = face.height() + 5;
+		} else if (speaker.length() > 0) {
+			y = put(Arabic.text(speaker, W, 9.5f, 0xFFFFDD55), 0, y) + 4;
+		}
 
-		// measure the whole text first, so the window does not jump while it is typed
 		SmartTexture whole = Arabic.picture(text, W, SIZE, 0xFFFFFFFF, false);
 		float height = 0;
 		if (whole != null) {
@@ -1392,15 +1438,38 @@ TALK_SRC = r'''public class WndTalk extends Window {
 					WndTalk.this.press(index);
 				}
 			};
-			button.setRect(0, y, W, 19);
+			button.setRect(0, y, W, 18);
 			add(button);
-			put(Arabic.text(labels[i], W - 8, 8, 0xFFFFFFFF), 4, y + 4);
-			y += 21;
+			put(Arabic.text(labels[i], W - 8, 8, 0xFFFFFFFF), 4, y + 3);
+			y += 20;
 		}
 		resize(W, (int) y);
+		// sit at the bottom so the scene stays visible above
+		camera.y = (int) (Game.height - camera.screenHeight() - 3 * camera.zoom);
+		try {
+			java.lang.reflect.Field shade = Window.class.getDeclaredField("shadow");
+			shade.setAccessible(true);
+			((Gizmo) shade.get(this)).visible = false;
+		} catch (Exception e) {
+			ShatteredPixelDungeon.reportException(e);
+		}
 	}
 
-	// the first tap finishes the sentence, the next one answers
+	private static String faceOf(String speaker) {
+		if (speaker.equals("كلود")) return "claude";
+		if (speaker.equals("ملك الجرذان")) return "rat";
+		if (speaker.equals("القرصان")) return "pirate";
+		if (speaker.equals("التاجر")) return "merchant";
+		if (speaker.equals("المؤرخة")) return "scribe";
+		return null;
+	}
+
+	// go on by itself, for moments in a cutscene
+	public WndTalk auto(float seconds) {
+		auto = seconds;
+		return this;
+	}
+
 	private void press(int index) {
 		if (body != null && shown < words.length) {
 			reveal(words.length);
@@ -1413,12 +1482,29 @@ TALK_SRC = r'''public class WndTalk extends Window {
 	@Override
 	public void update() {
 		super.update();
-		if (body == null || shown >= words.length) return;
+		if (body == null || shown >= words.length) {
+			talk(false);
+			if (auto > 0) {
+				waited += Game.elapsed;
+				if (waited >= auto) {
+					auto = 0;
+					press(0);
+				}
+			}
+			return;
+		}
 		wait += Game.elapsed;
 		if (wait > 0.17f) {
 			wait = 0;
 			reveal(shown + 1);
+			talk(!mouth);
 		}
+	}
+
+	private void talk(boolean open) {
+		if (face == null || open == mouth) return;
+		mouth = open;
+		face.texture("sprites/portrait_" + faceName + (open ? "_1.png" : "_0.png"));
 	}
 
 	private void reveal(int count) {
@@ -1531,7 +1617,7 @@ if rules.exists():
 
 NOOSA = 'com.watabou.noosa.Game com.watabou.noosa.Image com.watabou.gltextures.SmartTexture '
 FILES.update({
-    'WndTalk': imports(NOOSA + 'scenes.GameScene scenes.PixelScene ui.RedButton ui.Window com.watabou.utils.Callback java.util.ArrayList') + TALK_SRC,
+    'WndTalk': imports(NOOSA + 'scenes.GameScene scenes.PixelScene com.watabou.noosa.Gizmo ui.RedButton ui.Window com.watabou.utils.Callback java.util.ArrayList') + TALK_SRC,
     'Arabic': imports('scenes.PixelScene com.watabou.noosa.Image com.watabou.gltextures.SmartTexture com.badlogic.gdx.graphics.Pixmap')
               + ARABIC_SRC.replace('__PAINTER__', package + '.ArabicPainter'),
 })
@@ -1611,7 +1697,7 @@ GUIDE_NPC_SRC = r'''public class Guide extends NPC {
 	// the argument over the board is overheard while walking up
 	@Override
 	protected boolean act() {
-		if (!overheard && Dungeon.level.distance(pos, Dungeon.hero.pos) <= 6) {
+		if (!overheard && Dungeon.branch == WhiteRoomLevel.BRANCH && Dungeon.level.distance(pos, Dungeon.hero.pos) <= 6) {
 			overheard = true;
 			Dungeon.hero.interrupt();
 			Game.runOnRenderThread(new Callback() {
@@ -2369,11 +2455,431 @@ FILES.update({
     'ChroniclerSprite': imports('') + SCRIBE_SPRITE_SRC,
 })
 
+
+RIDER_SRC = r'''public class Rider extends Image {
+
+	private float toX, toY;
+	private boolean moving = false;
+
+	public Rider(Object picture) {
+		super(picture);
+	}
+
+	// only a picture that slides: nothing in the game can treat it as a creature
+	public void ride(float fromX, float fromY, float endX, float endY) {
+		x = fromX;
+		y = fromY;
+		toX = endX;
+		toY = endY;
+		moving = true;
+	}
+
+	@Override
+	public void update() {
+		super.update();
+		if (!moving) return;
+		float step = 24 * Game.elapsed;
+		float dx = toX - x, dy = toY - y;
+		float left = (float) Math.sqrt(dx * dx + dy * dy);
+		if (left <= step) {
+			x = toX;
+			y = toY;
+			moving = false;
+		} else {
+			x += dx / left * step;
+			y += dy / left * step;
+		}
+	}
+}
+'''
+
+SCENE_SRC = r'''public class CityScene {
+
+	private static final String CLAUDE = "كلود", RAT = "ملك الجرذان", PIRATE = "القرصان", MERCHANT = "التاجر";
+
+	private static boolean running = false, ambush = false;
+	private static Mob dwarf, claude, rat;
+	private static final ArrayList<Mob> extras = new ArrayList<>();
+	private static Rider car, pirate, merchant;
+	private static int carCell = 0;
+
+	public static boolean running() {
+		return running;
+	}
+
+	static void freezeAll() {
+		for (Mob m : Dungeon.level.mobs.toArray(new Mob[0])) {
+			if (m.alignment == Char.Alignment.ENEMY) Buff.prolong(m, Paralysis.class, 12f);
+		}
+	}
+
+	public static void start(boolean isAmbush) {
+		if (running) return;
+		running = true;
+		ambush = isAmbush;
+		Game.runOnRenderThread(new Callback() {
+			@Override
+			public void call() { begin(); }
+		});
+	}
+
+	private static int far(int a, int b) {
+		int w = Dungeon.level.width();
+		return Math.max(Math.abs(a % w - b % w), Math.abs(a / w - b / w));
+	}
+
+	private static int freeCell(int from, int min, int max) {
+		Level level = Dungeon.level;
+		for (int d = min; d <= max; d++) {
+			for (int c = 0; c < level.length(); c++) {
+				if (level.passable[c] && far(c, from) == d && Actor.findChar(c) == null) return c;
+			}
+		}
+		return -1;
+	}
+
+	private static Mob spawn(Mob mob, int cell) {
+		if (cell == -1) return null;
+		mob.pos = cell;
+		GameScene.add(mob);
+		return mob;
+	}
+
+	private static void sparkle(int cell) {
+		CellEmitter.get(cell).burst(Speck.factory(Speck.STAR), 10);
+	}
+
+	private static void vanish(Mob mob) {
+		if (mob == null || !mob.isAlive()) return;
+		sparkle(mob.pos);
+		mob.destroy();
+		mob.sprite.killAndErase();
+	}
+
+	private static void begin() {
+		Hero hero = Dungeon.hero;
+		hero.interrupt();
+		extras.clear();
+		dwarf = null;
+		claude = null;
+		rat = null;
+		if (ambush) {
+			for (int i = 0; i < 2; i++) {
+				Mob monk = spawn(new Monk(), freeCell(hero.pos, 1, 3));
+				if (monk != null) extras.add(monk);
+			}
+		}
+		if (!extras.isEmpty()) dwarf = extras.get(0);
+		for (Mob m : Dungeon.level.mobs) {
+			if (extras.isEmpty() && m.alignment == Char.Alignment.ENEMY && Dungeon.level.heroFOV[m.pos]
+					&& (dwarf == null || far(m.pos, hero.pos) < far(dwarf.pos, hero.pos))) dwarf = m;
+		}
+		if (dwarf == null) {
+			dwarf = spawn(new Monk(), freeCell(hero.pos, 1, 4));
+			if (dwarf != null) extras.add(dwarf);
+		}
+		step(0);
+	}
+
+	// the nearest wall with open floor in front of it, broken the way a drill would
+	private static void arrive() {
+		Level level = Dungeon.level;
+		int w = level.width(), h = level.length() / w;
+		int hole = -1, step = 0, best = 99;
+		int[] steps = {-1, 1, -w, w};
+		for (int c = 0; c < level.length(); c++) {
+			int x = c % w, y = c / w;
+			if (x < 2 || y < 2 || x > w - 3 || y > h - 3) continue;
+			if (level.map[c] != Terrain.WALL && level.map[c] != Terrain.WALL_DECO) continue;
+			int d = far(c, Dungeon.hero.pos);
+			if (d < 2 || d >= best) continue;
+			for (int s : steps) {
+				if (level.passable[c + s] && level.heroFOV[c + s] && Actor.findChar(c + s) == null) {
+					hole = c;
+					step = s;
+					best = d;
+					break;
+				}
+			}
+		}
+		int from, to;
+		if (hole != -1) {
+			from = hole - step;
+			to = hole + step;
+			int side = Math.abs(step) == 1 ? w : 1;
+			for (int j = -1; j <= 1; j++) {
+				int c = hole + side * j;
+				if (level.map[c] == Terrain.WALL || level.map[c] == Terrain.WALL_DECO) Level.set(c, Terrain.EMPTY_DECO);
+				CellEmitter.get(c).burst(Speck.factory(Speck.ROCK), 10);
+				level.discoverable[c] = true;
+				level.discoverable[c - step] = true;
+			}
+			GameScene.updateMap();
+			Dungeon.observe();
+		} else {
+			to = freeCell(Dungeon.hero.pos, 2, 6);
+			if (to == -1) to = Dungeon.hero.pos;
+			from = to;
+		}
+		carCell = to;
+
+		car = new Rider("sprites/mod_vehicle.png");
+		pirate = new Rider("sprites/mod_pirate.png");
+		merchant = new Rider("sprites/mod_merchant.png");
+		Dungeon.hero.sprite.parent.add(pirate);
+		Dungeon.hero.sprite.parent.add(merchant);
+		Dungeon.hero.sprite.parent.add(car);
+
+		float fx = (from % w) * 16 + 8 - car.width() / 2, fy = (from / w) * 16 + 16 - car.height();
+		float tx = (to % w) * 16 + 8 - car.width() / 2, ty = (to / w) * 16 + 16 - car.height();
+		car.ride(fx, fy, tx, ty);
+		pirate.ride(fx, fy - 9, tx, ty - 9);
+		float right = car.width() - merchant.width();
+		merchant.ride(fx + right, fy - 7, tx + right, ty - 7);
+		Sample.INSTANCE.play(Assets.Sounds.MINE);
+		PixelScene.shake(3, 1f);
+	}
+
+	private static void step(final int i) {
+		Hero hero = Dungeon.hero;
+		String who = "", text;
+		float auto = 0;
+		switch (i) {
+			case 0:
+				text = ambush ? "كمين! أقزام من كل جهة..." : "ترى الضربة القادمة... ولن تنجو منها.";
+				break;
+			case 1:
+				freezeAll();
+				GameScene.flash(0x8055AAFF);
+				Sample.INSTANCE.play(Assets.Sounds.TELEPORT);
+				text = "... ثم يتجمد كل شيء.";
+				break;
+			case 2:
+				claude = spawn(new Guide(), freeCell(hero.pos, 2, 4));
+				if (claude != null) {
+					sparkle(claude.pos);
+					int near = freeCell(hero.pos, 1, 1);
+					if (near != -1) {
+						claude.sprite.move(claude.pos, near);
+						claude.pos = near;
+					}
+				}
+				who = CLAUDE;
+				text = "هل أنت بخير؟";
+				break;
+			case 3:
+				if (dwarf != null) {
+					int away = freeCell(hero.pos, 8, 30);
+					sparkle(dwarf.pos);
+					if (away != -1) {
+						dwarf.sprite.move(dwarf.pos, away);
+						dwarf.pos = away;
+					}
+				}
+				who = CLAUDE;
+				text = "لا تشغل بالك بهذا. سأرسله إلى غرفة أخرى.";
+				break;
+			case 4:
+				if (dwarf != null) {
+					CellEmitter.get(dwarf.pos).burst(Speck.factory(Speck.ROCK), 15);
+					Sample.INSTANCE.play(Assets.Sounds.SHATTER);
+					PixelScene.shake(2, 0.4f);
+					vanish(dwarf);
+				}
+				rat = spawn(new ChessRat(), freeCell(hero.pos, 1, 3));
+				if (rat != null) sparkle(rat.pos);
+				who = RAT;
+				text = "وصل إلى الغرفة الأخرى... على أكثر من دفعة.";
+				break;
+			case 5:
+				who = CLAUDE;
+				text = "اسمع جيدًا، فليس عندنا وقت كثير، حتى لو أوقفتُه.";
+				break;
+			case 6:
+				who = CLAUDE;
+				text = "معلمك صانع العصي لم يكن مجرد عجوز يصنع العصي. كنا، هو وأنا وآخرون، جزءًا من أمر أعمق من هذا الملك.";
+				break;
+			case 7:
+				who = CLAUDE;
+				text = "شيء يهدد العالم كله، يجمع الأدوات الخارقة واحدة بعد أخرى. والساعة من آخر ما ينقصه.";
+				break;
+			case 8:
+				who = CLAUDE;
+				text = "معلمك قطع أول خيط يقوده إليها ثم اختفى بين العصي. لهذا لم يخبرك: من يعرف يُطارَد.";
+				break;
+			case 9:
+				Sample.INSTANCE.play(Assets.Sounds.SHATTER);
+				PixelScene.shake(4, 1f);
+				text = "دووووم! شيء يتحطم خلف الجدار.";
+				auto = 2.5f;
+				break;
+			case 10:
+				who = RAT;
+				text = "هذه المرة ليست معدتي.";
+				break;
+			case 11:
+				arrive();
+				text = "ينفجر الجدار، وتخرج منه آلة حفر مقطوعة الرأس، يركبها اثنان.";
+				auto = 3f;
+				break;
+			case 12:
+				who = PIRATE;
+				text = "أخيرًا! منذ سمعت بهذه الساعة وأنا أحفر خلفها. سلّمها يا فتى.";
+				break;
+			case 13:
+				who = MERCHANT;
+				text = "آسف يا زبوني العزيز، هو دفع أكثر... وأنت تعرف أسعاري.";
+				break;
+			case 14:
+				who = RAT;
+				text = "هذا يفسر لماذا أسعارك غالية! غالٍ ومخادع!";
+				break;
+			case 15:
+				car.hardlight(0.5f, 0.75f, 1.4f);
+				pirate.hardlight(0.5f, 0.75f, 1.4f);
+				merchant.hardlight(0.5f, 0.75f, 1.4f);
+				GameScene.flash(0x8055AAFF);
+				Sample.INSTANCE.play(Assets.Sounds.TELEPORT);
+				who = CLAUDE;
+				text = "كفى.";
+				break;
+			case 16:
+				who = RAT;
+				text = "بحقك! كنت أريد بعض المتعة. دعني أجرب عليهما مهارتي الجديدة.";
+				break;
+			case 17:
+				who = CLAUDE;
+				text = "ليس الآن. ستجربها في وقت لاحق.";
+				break;
+			case 18:
+				sparkle(carCell);
+				car.killAndErase();
+				pirate.killAndErase();
+				merchant.killAndErase();
+				Sample.INSTANCE.play(Assets.Sounds.TELEPORT);
+				text = "ويمحوهما كلود من الزمن، كأنهما لم يأتيا قط.";
+				break;
+			case 19:
+				who = CLAUDE;
+				text = "حسنًا يا صديقنا... أظن أنه علينا أولًا أن نجهزك لقتال ملك الأقزام.";
+				break;
+			case 20:
+				who = RAT;
+				text = "وكيف سنفعل ذلك؟";
+				break;
+			case 21:
+				who = CLAUDE;
+				text = ". . . . . .";
+				auto = 2f;
+				break;
+			case 22:
+				who = CLAUDE;
+				text = "سندربه بأنفسنا.";
+				break;
+			default:
+				end();
+				return;
+		}
+		GameScene.show(new WndTalk(who, text, "متابعة") {
+			@Override
+			protected void onSelect(int index) { CityScene.step(i + 1); }
+
+			@Override
+			public void onBackPressed() { }
+		}.auto(auto));
+	}
+
+	private static void end() {
+		vanish(claude);
+		vanish(rat);
+		for (Mob m : extras) vanish(m);
+		Hero hero = Dungeon.hero;
+		hero.HP = Math.max(hero.HP, hero.HT / 2);
+		running = false;
+		GameScene.flash(0x80FFFFFF);
+		GLog.p("Claude is gone. Your wounds have closed.");
+	}
+}
+'''
+
+# pictures drawn while building: portraits, the pirate, the cut-down drill and the merchant
+INK = {'o': '17141C', 'f': '6E6A70', 'c': '4C8E93', 'C': '8CC9C2', 'e': 'E9FBF2', 'b': '3C5274', 'g': 'C09A48',
+       'G': '8A682C', 'k': 'C59A74', 'd': '2B2220', 'R': '8A3A32', 'm': '8C8690', 'r': 'C98A8A', 'p': 'E0A0A0',
+       't': '6A4428', 'y': 'D8B04A', 'V': '523A66'}
+
+def drawing(rows):
+    img = Image.new('RGBA', (len(rows[0]), len(rows)), (0, 0, 0, 0))
+    for y, row in enumerate(rows):
+        assert len(row) == len(rows[0]), row
+        for x, ch in enumerate(row):
+            if ch in INK:
+                img.putpixel((x, y), tuple(int(INK[ch][i:i + 2], 16) for i in (0, 2, 4)) + (255,))
+    return img
+
+# name: (rows, index of the mouth rows, the open mouth)
+FACES = {
+    'claude': (['......oooo......', '.....o....o.....', '...oooooooooo...', '...offffffffo...', '...oCCcccccco...',
+                '...oCecccceco...', '...oCecccceco...', '...oCccccccco...', '...oCcooooCco...', '...oCccccccco...',
+                '...offffffffo...', '...oooooooooo...', '.....obbbbo.....', '...obbggggbbo...', '..obbbbggbbbbo..',
+                '..obbbbggbbbbo..'], 9, ['...oCcoeeoCco...']),
+    'rat': (['....g..g..g.....', '....gg.g.gg.....', '....ggggggg.....', '.oooGGGGGGGooo..', 'orrrommmmmmorrro',
+             'orrommmmmmmmorro', '.oommmmmmmmmmoo.', '..ommommmmommo..', '..ommmmmmmmmmo..', '...ommmppmmmo...',
+             '....ommooommo...', '....ommmmmmmo...', '.....oommmoo....', '...oRRooooRRo...', '..oRRRRRRRRRRo..',
+             '.oRRRRRRRRRRRRo.'], 11, ['....ommoRommo...']),
+    'pirate': (['................', '.....oooooo.....', '....ooyyyyoo....', '..ooooooooooooo.', '.oyyyyyyyyyyyyo.',
+                '..ookkkkkkkkoo..', '...oooookkkkko..', '...okooookokko..', '...okkkkkkkkko..', '...odddkkdddo...',
+                '...oddddddddo...', '....oddddddo....', '.....oddddo.....', '...oRRoooooRRo..', '..oRRRgRRgRRRo..',
+                '.oRRRRgRRgRRRRo.'], 10, ['...odddRRdddo...']),
+    'merchant': (['................', '......oooo......', '....oottttoo....', '...otttttttto...', '..ottkkkkkktto..',
+                  '..otkkkkkkkkto..', '..otkookkookto..', '..otkkokkokkto..', '..otkkkkkkkkto..', '...oddddddddo...',
+                  '...okkddddkko...', '....okkkkkko....', '...ottooootto...', '..otttGGGGttto..', '..ottttGGtttto..',
+                  '.otttttttttttto.'], 10, ['...okkdRRdkko...']),
+    'scribe': (['................', '......oooo......', '....ooVVVVoo....', '...oVVVVVVVVo...', '..oVVkkkkkkVVo..',
+                '..oVkkkkkkkkVo..', '..oVkookkookVo..', '..oVkkokkokkVo..', '..oVkkkkkkkkVo..', '..oVkkkkkkkkVo..',
+                '..oVkkkookkkVo..', '...oVkkkkkkVo...', '...oVVooooVVo...', '..oVVVVggVVVVo..', '.oVVVRRRRRRVVVo.',
+                '.oVVVRggggRVVVo.'], 10, ['..oVkkkRRkkkVo..']),
+}
+
+SPRITES = Path('core/src/main/assets/sprites')
+for name, (rows, at, opened) in FACES.items():
+    drawing(rows).save(SPRITES / ('portrait_' + name + '_0.png'))
+    drawing(rows[:at] + opened + rows[at + len(opened):]).save(SPRITES / ('portrait_' + name + '_1.png'))
+
+drawing(['....oooo....', '..oooooooo..', '.oyyyyyyyyo.', '..okkkkkko..', '..ooookkko..', '..odddddko..',
+         '...odddddo..', '..oRRggRRo..', '.oRRRggRRRo.', '.okRRRRRRko.', '..oRRRRRRo..', '..oooooooo..',
+         '..odo..odo..', '..odo..odo..', '..ooo..ooo..']).save(SPRITES / 'mod_pirate.png')
+
+def first_frame(sheet_name, sprite_java, fallback):
+    sheet = SPRITES / sheet_name
+    size = re.search(r'TextureFilm\s*\(\s*texture\s*,\s*(\d+)\s*,\s*(\d+)\s*\)', read(sprite_java))
+    if not sheet.exists() or not size:
+        return fallback
+    return Image.open(sheet).convert('RGBA').crop((0, 0, int(size.group(1)), int(size.group(2))))
+
+drill = first_frame('dm300.png', 'sprites/DM300Sprite.java', Image.new('RGBA', (24, 20), (110, 100, 90, 255)))
+drill = drill.crop(drill.getbbox())
+drill = drill.crop((0, drill.height * 2 // 5, drill.width, drill.height))
+for x in range(drill.width):
+    if drill.getpixel((x, 0))[3] > 0:
+        drill.putpixel((x, 0), (23, 20, 28, 255))
+        drill.putpixel((x, 1), (192, 154, 72, 255))
+drill.save(SPRITES / 'mod_vehicle.png')
+first_frame('shopkeeper.png', 'sprites/ShopkeeperSprite.java',
+            drawing(FACES['merchant'][0])).save(SPRITES / 'mod_merchant.png')
+
+FILES.update({
+    'Rider': imports('com.watabou.noosa.Game com.watabou.noosa.Image') + RIDER_SRC,
+    'CityScene': imports('Assets actors.Actor actors.Char actors.buffs.Buff actors.buffs.Paralysis actors.hero.Hero '
+                         'actors.mobs.Mob actors.mobs.Monk effects.CellEmitter effects.Speck levels.Level '
+                         'levels.Terrain scenes.GameScene scenes.PixelScene utils.GLog com.watabou.noosa.Game '
+                         'com.watabou.noosa.audio.Sample com.watabou.utils.Callback java.util.ArrayList') + SCENE_SRC,
+})
+
 W = ROOT + '.TimeWatch.'
 PATCHES = {
     'actors/hero/Hero.java': [
         ('GameScene.ready();', '{}\n\t\t' + W + 'record();'),
-        ('Ankh ankh = null;', 'if (' + W + 'saveFromDeath(this)) return;\n\n\t\t{}'),
+        ('Ankh ankh = null;', 'if (' + W + 'saveFromDeath(this, cause)) return;\n\n\t\t{}'),
     ],
     'Dungeon.java': [
         ('bundle.put( BRANCH, branch );', '{}\n\t\t\tTimeWatch.store( bundle );'),
